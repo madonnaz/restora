@@ -50,3 +50,13 @@ func TestCompatibility(t *testing.T) {
 		t.Error("accepted incremental checkpoint")
 	}
 }
+
+func TestStartupLog(t *testing.T) {
+	var log startupLog
+	log.Write([]byte("[ERROR] [MY-01"))
+	log.Write([]byte("2345] private text"))
+	log.Write(make([]byte, 16384))
+	if log.buf.Len() != 8192 || log.failure() != ServerError("012345") {
+		t.Fatal("expected only the first numeric code")
+	}
+}

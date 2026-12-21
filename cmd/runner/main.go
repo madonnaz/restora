@@ -364,6 +364,10 @@ func sandbox(ctx context.Context, t run.Task, out *run.Outcome) (failure error) 
 		out.RestoreDuration = time.Since(start).Round(time.Millisecond).String()
 		if err != nil {
 			out.Reason = "PerconaRestoreFailed"
+			var code percona.ServerError
+			if errors.As(err, &code) {
+				out.Reason = "PerconaServerErrorMY" + string(code)
+			}
 			return err
 		}
 		defer box.Close()

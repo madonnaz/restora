@@ -34,3 +34,14 @@ func TestVerificationCredentialsOnlyReachDownloader(t *testing.T) {
 		t.Fatal("forbidden Secret accepted")
 	}
 }
+
+func TestPerconaSandboxIdentity(t *testing.T) {
+	job, err := (Settings{}).Build("job", "ns", "image", "runner", run.Task{Operation: "verify", Major: "percona"}, api.VerificationOptions{}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := job.Spec.Template.Spec.SecurityContext
+	if !*sc.RunAsNonRoot || *sc.RunAsUser != 1001 || *sc.RunAsGroup != 1001 || *sc.FSGroup != 1001 {
+		t.Fatal("Percona must run as the image user")
+	}
+}

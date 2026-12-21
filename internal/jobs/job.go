@@ -51,8 +51,13 @@ func (cfg Settings) Build(name, ns, image, sa string, t run.Task, opts api.Verif
 	if t.PolicyUID != "" {
 		labels["restora.sh/policy-uid"] = t.PolicyUID
 	}
+	// Match the unprivileged user and writable directory ownership in each image.
+	id := int64(999)
+	if t.Major == "percona" {
+		id = 1001
+	}
 	p := v.PodSpec{ServiceAccountName: sa, RestartPolicy: v.RestartPolicyNever, AutomountServiceAccountToken: ptr.To(false), NodeSelector: sch.NodeSelector, Tolerations: sch.Tolerations, Affinity: sch.Affinity, PriorityClassName: sch.PriorityClassName,
-		SecurityContext: &v.PodSecurityContext{RunAsNonRoot: ptr.To(true), RunAsUser: ptr.To(int64(999)), RunAsGroup: ptr.To(int64(999)), FSGroup: ptr.To(int64(999)), SeccompProfile: &v.SeccompProfile{Type: v.SeccompProfileTypeRuntimeDefault}}}
+		SecurityContext: &v.PodSecurityContext{RunAsNonRoot: ptr.To(true), RunAsUser: ptr.To(id), RunAsGroup: ptr.To(id), FSGroup: ptr.To(id), SeccompProfile: &v.SeccompProfile{Type: v.SeccompProfileTypeRuntimeDefault}}}
 	size := resource.MustParse("10Gi")
 	vol := v.Volume{Name: "work"}
 	if s := opts.Scratch; s != nil && s.EphemeralVolume != nil {

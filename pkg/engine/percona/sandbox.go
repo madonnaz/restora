@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -60,6 +61,28 @@ func command(ctx context.Context, dir, bin string, args ...string) *exec.Cmd {
 	return cmd
 }
 
+// Only expose a numeric MySQL diagnostic. Raw server logs may contain backup data.
+type startupLog struct{ buf bytes.Buffer }
+
+func (w *startupLog) Write(p []byte) (int, error) {
+	n := len(p)
+	w.buf.Write(p[:min(n, 8192-w.buf.Len())])
+	return n, nil
+}
+
+var serverCode = regexp.MustCompile(`\[ERROR\] \[MY-([0-9]{6})\]`)
+
+func (w *startupLog) failure() error {
+	if m := serverCode.FindSubmatch(w.buf.Bytes()); m != nil {
+		return ServerError(m[1])
+	}
+	return errors.New("server exited")
+}
+
+type ServerError string
+
+func (e ServerError) Error() string { return "MySQL error MY-" + string(e) }
+
 // Start only runs in the offline, unprivileged sandbox after network filtering.
 func Start(ctx context.Context, f *os.File, stage *string) (*Sandbox, error) {
 	*stage = "ValidatingStream"
@@ -93,7 +116,9 @@ func Start(ctx context.Context, f *os.File, stage *string) (*Sandbox, error) {
 		return nil, err
 	}
 	*stage = "StartingSandbox"
-	cmd := command(ctx, dir, "mysqld", "--no-defaults", "--datadir="+dir, "--socket="+socket, "--pid-file=/work/server.pid", "--skip-networking", "--mysqlx=OFF", "--skip-grant-tables", "--secure-file-priv=NULL", "--skip-log-bin", "--skip-replica-start", "--event-scheduler=DISABLED", "--persisted-globals-load=OFF", "--upgrade=NONE", "--super-read-only=ON", "--tmpdir=/work")
+	cmd := command(ctx, dir, "mysqld", "--no-defaults", "--datadir="+dir, "--socket="+socket, "--pid-file=/work/server.pid", "--skip-networking", "--mysqlx=OFF", "--skip-grant-tables", "--secure-file-priv=NULL", "--skip-log-bin", "--skip-replica-start", "--event-scheduler=DISABLED", "--persisted-globals-load=OFF", "--upgrade=NONE", "--super-read-only=ON", "--innodb-use-native-aio=OFF", "--innodb-flush-method=fsync", "--tmpdir=/work")
+	var log startupLog
+	cmd.Stderr = &log
 	if err = cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -106,7 +131,7 @@ func Start(ctx context.Context, f *os.File, stage *string) (*Sandbox, error) {
 	for {
 		select {
 		case <-s.done:
-			return nil, errors.New("server exited")
+			return nil, log.failure()
 		case <-wait.Done():
 			s.Close()
 			return nil, wait.Err()

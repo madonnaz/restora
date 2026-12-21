@@ -19,11 +19,6 @@ cleanup() {
 }
 make generate build images PG=17 TAG="$name"
 trap cleanup EXIT
-# Reclaim intermediate Percona build layers before kind duplicates the images.
-if [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
-  docker builder prune --all --force
-  df -h .
-fi
 kindctl create cluster --name "$name" --kubeconfig "$KUBECONFIG" --wait 120s
 [[ $(kubectl config current-context) == "kind-$name" ]]
 kindctl load docker-image --name "$name" restora-operator:"$name" restora-runner:17-"$name"

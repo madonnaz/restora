@@ -19,11 +19,15 @@ esac
 STUB
 chmod +x "$work/oras"
 cp "$work/oras" "$work/helm"
+cp "$work/oras" "$work/skopeo"
+export HELM_REGISTRY_CONFIG="$work/auth.json"
 mkdir -p "$work/bin/oci" "$work/bin/chart" "$work/images"
 cp images/publish.sh images/percona-gate.sh "$work/images/"
 touch "$work/bin/chart/restora-test.tgz"
 echo bin/chart/restora-test.tgz > "$work/bin/chart/path"
 for name in operator percona runner-16 runner-17 runner-18; do
+  mkdir -p "$work/bin/oci/$name"
+  echo '{"manifests":[{"digest":"sha256:example"}]}' > "$work/bin/oci/$name/index.json"
   echo '{"containerimage.digest":"sha256:example"}' > "$work/bin/oci/$name.json"
 done
 export GIT_DIR="$(git rev-parse --absolute-git-dir)"
@@ -71,11 +75,12 @@ for version in main 1.2.3; do
   if [[ "$version" != main ]]; then GITHUB_REF=refs/tags/v$version; fi
   : > "$LOG"
   bash images/publish.sh
-  test "$(grep -c '^cp --from-oci-layout ' "$LOG")" = 5
+  test "$(grep -c '^copy --all --preserve-digests ' "$LOG")" = 5
   grep -Fxq "push bin/chart/restora-test.tgz oci://ghcr.io/madonnaz/charts" "$LOG"
   for image in operator: runner-percona:8.0.36- runner-postgres:16- runner-postgres:17- runner-postgres:18-; do
     imagePrefix=${image#*:}
     base="ghcr.io/madonnaz/restora-$image"
-    grep -Fq -- "${base}sha-$GITHUB_SHA,$imagePrefix$version" "$LOG"
+    grep -Fq -- "docker://${base}sha-$GITHUB_SHA" "$LOG"
+    grep -Fxq "tag ${base%:*}@sha256:example $imagePrefix$version" "$LOG"
   done
 done

@@ -18,7 +18,12 @@ publish() {
   local image="ghcr.io/$GITHUB_REPOSITORY-$repo"
   local tag="$image:$prefix$version" sha="$image:${prefix}sha-$GITHUB_SHA"
   digest=$(jq -er '."containerimage.digest"' "bin/oci/$name.json")
-  oras cp --from-oci-layout "bin/oci/$name@$digest" "$sha,$prefix$version"
+  # Copy the scanned index and all its children without converting or recompressing.
+  jq -e --arg digest "$digest" '[.manifests[].digest] == [$digest]' "bin/oci/$name/index.json" >/dev/null
+  skopeo copy --all --preserve-digests --retry-times 3 --authfile "$HELM_REGISTRY_CONFIG" \
+    "oci:bin/oci/$name" "docker://$sha"
+  test "$(oras resolve "$sha")" = "$digest"
+  oras tag "$image@$digest" "$prefix$version"
   for ref in "$sha" "$tag"; do
     test "$(oras resolve "$ref")" = "$digest"
     echo "Verified $ref at $digest"

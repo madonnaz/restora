@@ -77,6 +77,13 @@ func TestAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	for label, mutate := range map[string]func(*BackupPolicy){
+		"wrong-engine": func(p *BackupPolicy) {
+			p.Spec.Source.ExistingBackups.Format = "xbstream"
+			p.Spec.Source.ExistingBackups.Compression = ""
+		},
+		"xbcloud-missing-inventory": func(p *BackupPolicy) {
+			p.Spec.Source.ExistingBackups.ExternalFormat = ExternalFormat{Format: "xbcloud", Percona: &PerconaVersion{Version: "8.0.36"}}
+		},
 		"retention": func(p *BackupPolicy) { p.Spec.Retention = &Retention{KeepLast: 1} },
 		"two-sources": func(p *BackupPolicy) {
 			p.Spec.Source.Postgres = &Postgres{Connection: Connection{Auth: Auth{URLSecretRef: &KeyRef{Name: "db"}}}}
@@ -106,7 +113,7 @@ func TestAdmission(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "external", Namespace: "default"},
 		Spec: RestoreSpec{
 			Target:   Target{Postgres: Connection{Auth: Auth{URLSecretRef: &KeyRef{Name: "recovery"}}}},
-			Artifact: &ArtifactRef{ExternalFormat: ExternalFormat{Format: "pg_dump_custom", Postgres: DatabaseVersion{Version: "17"}}, StorageRef: "s3", Path: "backup.dump"},
+			Artifact: &ArtifactRef{ExternalFormat: ExternalFormat{Format: "pg_dump_custom", Postgres: &DatabaseVersion{Version: "17"}}, StorageRef: "s3", Path: "backup.dump"},
 		},
 	}
 	for _, tc := range []struct {

@@ -86,6 +86,9 @@ func (c *Controller) save(ctx context.Context, x client.Object) (ctrl.Result, er
 	return poll, c.Status().Update(ctx, x)
 }
 func (c *Controller) image(major string) string {
+	if major == "percona" {
+		return c.Config.Runners.Percona
+	}
 	if major == "" {
 		major = "17"
 	}
@@ -253,6 +256,10 @@ func (c *Controller) job(ctx context.Context, x client.Object, name string, t ru
 	}
 	if download.Artifact != nil {
 		out.Artifact = download.Artifact
+		out.ComputedOnly = download.ComputedOnly
+		if out.Success && j.Status.Succeeded > 0 && (t.Format == "xbcloud" || t.Format == "xbstream") {
+			out.Artifact.Scope = "full"
+		}
 		out.LastModified = download.LastModified
 		out.DownloadDuration = download.DownloadDuration
 	}

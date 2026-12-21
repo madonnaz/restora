@@ -100,3 +100,31 @@ func TestSandboxResult(t *testing.T) {
 		}
 	}
 }
+
+func TestPerconaVerification(t *testing.T) {
+	for _, format := range []string{"xbcloud", "xbstream"} {
+		key := "full_backup"
+		if format == "xbcloud" {
+			key = "full.md5"
+		}
+		args := []string{"verify", "--from", "s3://bucket/" + key, "--format", format, "--runner-image", "test:dev"}
+		o, err := parse(args)
+		if err != nil || !o.cfg.ReadOnly {
+			t.Fatal(format, err)
+		}
+		cmd := strings.Join(o.dockerArgs("test", "/tmp/test"), " ")
+		for _, required := range []string{"--network none", "--user 1001:1001", "--read-only", "--cap-drop ALL", "type=volume,dst=/work", "dst=/input/backup,readonly"} {
+			if !strings.Contains(cmd, required) {
+				t.Fatal(required)
+			}
+		}
+		for _, extra := range [][]string{{"--postgres-version", "17"}, {"--compression", "gzip"}} {
+			if _, err := parse(append(args, extra...)); err == nil {
+				t.Fatal(extra)
+			}
+		}
+	}
+	if _, err := parse(strings.Fields("verify --from s3://bucket/chunk --format xbcloud --runner-image test:dev")); err == nil {
+		t.Fatal("chunk accepted as inventory")
+	}
+}

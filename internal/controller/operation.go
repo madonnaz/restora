@@ -78,7 +78,9 @@ func (c *Controller) resolve(ctx context.Context, o client.Object, p *plan) erro
 	if artifact != nil {
 		t.ReadOnly = true
 		t.Key = string(artifact.Path)
-		t.Major = string(artifact.Postgres.Version)
+		if err := c.externalEngine(t, artifact.ExternalFormat, p.Options); err != nil {
+			return err
+		}
 		t.VersionID = string(artifact.VersionID)
 		t.SHA256 = string(artifact.SHA256)
 		t.Format = artifact.Format
@@ -147,7 +149,9 @@ func (c *Controller) resolve(ctx context.Context, o client.Object, p *plan) erro
 		}
 		t.ReadOnly = true
 		t.Existing = x
-		t.Major = string(x.Postgres.Version)
+		if err := c.externalEngine(t, x.ExternalFormat, p.Options); err != nil {
+			return err
+		}
 		t.Format = x.Format
 		t.Compression = x.Compression
 		return nil
@@ -420,7 +424,7 @@ func (c *Controller) operation(ctx context.Context, x client.Object, s *api.Oper
 			o.Status.Checksum = "Skipped"
 			if out.Reason == "ChecksumMismatch" {
 				o.Status.Checksum = "Failed"
-			} else if out.Artifact.Checksum != nil && out.Stage != "Downloading" && out.Stage != "CollectingResult" {
+			} else if !out.ComputedOnly && out.Artifact.Checksum != nil && out.Stage != "Downloading" && out.Stage != "CollectingResult" {
 				o.Status.Checksum = "Passed"
 			}
 		}
@@ -449,4 +453,27 @@ func (c *Controller) operation(ctx context.Context, x client.Object, s *api.Oper
 		return finish("Failed", out.Reason)
 	}
 	return finish("Succeeded", "Completed")
+}
+
+func (c *Controller) externalEngine(t *run.Task, f api.ExternalFormat, opts api.VerificationOptions) error {
+	if f.Percona == nil {
+		if f.Postgres == nil || (f.Format != "pg_dump_custom" && f.Format != "pg_dump_plain") {
+			return errors.New("InvalidSource")
+		}
+		t.Major = string(f.Postgres.Version)
+		return nil
+	}
+	if t.Operation != "verify" || f.Postgres != nil || f.Percona.Version != "8.0.36" || (f.Format != "xbstream" && f.Format != "xbcloud") || f.Compression != "" {
+		return errors.New("InvalidSource")
+	}
+	if c.Config.Runners.Percona == "" {
+		return errors.New("PerconaRunnerNotConfigured")
+	}
+	for _, rule := range opts.Checks {
+		if rule.SQL == nil {
+			return errors.New("UnsupportedCheck")
+		}
+	}
+	t.Major = "percona"
+	return nil
 }

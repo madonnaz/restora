@@ -218,6 +218,8 @@ spec:
                         enum:
                         - pg_dump_custom
                         - pg_dump_plain
+                        - xbstream
+                        - xbcloud
                         type: string
                       match:
                         maxLength: 1024
@@ -237,6 +239,15 @@ spec:
                         type: string
                         x-kubernetes-validations:
                         - rule: duration(self)>duration('0s')
+                      percona:
+                        properties:
+                          version:
+                            enum:
+                            - 8.0.36
+                            type: string
+                        required:
+                        - version
+                        type: object
                       postgres:
                         properties:
                           version:
@@ -248,11 +259,13 @@ spec:
                     required:
                     - format
                     - match
-                    - postgres
                     type: object
                     x-kubernetes-validations:
+                    - rule: has(self.postgres)!=has(self.percona) && has(self.percona)==(self.format
+                        in ['xbstream','xbcloud'])
                     - rule: self.format=='pg_dump_plain' || !has(self.compression)
                     - rule: '!has(self.minAge) || !has(self.maxAge) || duration(self.minAge)<=duration(self.maxAge)'
+                    - rule: self.format!='xbcloud' || self.match.endsWith('.md5')
                   postgres:
                     properties:
                       auth:

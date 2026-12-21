@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"github.com/madonnaz/restora/internal/version"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,13 +26,19 @@ func (w *limitedOutput) Write(b []byte) (int, error) {
 	return w.buf.Write(b)
 }
 
+func (o options) percona() bool { return o.format == "xbstream" || o.format == "xbcloud" }
 func (o options) dockerArgs(name, archive string) []string {
 	image := o.image
 	if image == "" {
-		image = "ghcr.io/madonnaz/restora-runner-postgres:" + o.major + "-0.1.0"
+		image = version.Runner(o.major)
 	}
 
-	return []string{"run", "--rm", "--name", name, "--network", "none", "--user", "999:999", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "256", "--memory", "2g", "--cpus", "2", "--tmpfs", "/work:uid=999,gid=999,mode=0700", "--mount", "type=bind,src=" + archive + ",dst=/input/backup,readonly", "-e", "RESTORA_TASK", image, "sandbox"}
+	user, mount, work := "999:999", "--tmpfs", "/work:uid=999,gid=999,mode=0700"
+	if o.percona() {
+		user, mount, work = "1001:1001", "--mount", "type=volume,dst=/work"
+	}
+	args := []string{"run", "--rm", "--name", name, "--network", "none", "--user", user, "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "256", "--memory", "2g", "--cpus", "2", mount, work, "--mount", "type=bind,src=" + archive + ",dst=/input/backup,readonly", "-e", "RESTORA_TASK", image, "sandbox"}
+	return args
 }
 
 func (o options) verify(ctx context.Context, s *s3.Store, e s3.Entry, f *os.File) error {
@@ -76,6 +83,12 @@ func (o options) verify(ctx context.Context, s *s3.Store, e s3.Entry, f *os.File
 	scope := e.Manifest.Dump.Scope
 	if scope == "" {
 		scope = "unknown"
+	}
+	if o.percona() {
+		r.ArtifactID = e.Object.SHA256
+		if r.Success {
+			scope = "full"
+		}
 	}
 	if o.output == "json" {
 		if err := json.NewEncoder(os.Stdout).Encode(struct {

@@ -1,0 +1,162 @@
+package percona
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/madonnaz/restora/pkg/engine"
+)
+
+var ErrSpace = errors.New("insufficient scratch space")
+var errInvalid = errors.New("invalid backup metadata")
+
+const socket = "/work/verify.sock"
+
+func metadata(path string) (map[string]string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err != nil || info.Size() > 1<<20 {
+		return nil, errInvalid
+	}
+	m := map[string]string{}
+	scan := bufio.NewScanner(f)
+	for scan.Scan() {
+		k, v, ok := strings.Cut(scan.Text(), "=")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(k)
+		if _, exists := m[k]; exists {
+			return nil, errInvalid
+		}
+		m[k] = strings.TrimSpace(v)
+	}
+	return m, scan.Err()
+}
+
+func compatible(info, cp map[string]string) bool {
+	server, _, _ := strings.Cut(info["server_version"], "-")
+	return server == "8.0.36" && strings.HasPrefix(info["tool_version"], "8.0.") &&
+		info["partial"] == "N" && info["incremental"] == "N" && info["encrypted"] == "N" &&
+		info["compressed"] == "compressed" && info["format"] == "xbstream" &&
+		cp["backup_type"] == "full-backuped" && cp["from_lsn"] == "0"
+}
+
+func command(ctx context.Context, dir, bin string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = dir
+	cmd.Env = []string{"PATH=/usr/bin:/usr/sbin:/bin", "HOME=/work", "TMPDIR=/work", "LC_ALL=C"}
+	return cmd
+}
+
+// Start only runs in the offline, unprivileged sandbox after network filtering.
+func Start(ctx context.Context, f *os.File, stage *string) (*Sandbox, error) {
+	*stage = "ValidatingStream"
+	if err := validate(f); err != nil {
+		return nil, err
+	}
+	if _, err := f.Seek(0, 0); err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp("/work", "data-")
+	if err != nil {
+		return nil, err
+	}
+	*stage = "Extracting"
+	extract := command(ctx, dir, "xbstream", "-x", "--decompress")
+	extract.Stdin = f
+	if err = extract.Run(); err != nil {
+		return nil, err
+	}
+	*stage = "CheckingCompatibility"
+	info, err := metadata(filepath.Join(dir, "xtrabackup_info"))
+	if err != nil {
+		return nil, err
+	}
+	cp, err := metadata(filepath.Join(dir, "xtrabackup_checkpoints"))
+	if err != nil || !compatible(info, cp) {
+		return nil, errInvalid
+	}
+	*stage = "PreparingBackup"
+	if err = command(ctx, dir, "xtrabackup", "--no-defaults", "--prepare", "--target-dir="+dir).Run(); err != nil {
+		return nil, err
+	}
+	*stage = "StartingSandbox"
+	cmd := command(ctx, dir, "mysqld", "--no-defaults", "--datadir="+dir, "--socket="+socket, "--pid-file=/work/server.pid", "--skip-networking", "--mysqlx=OFF", "--skip-grant-tables", "--secure-file-priv=NULL", "--skip-log-bin", "--skip-replica-start", "--event-scheduler=DISABLED", "--persisted-globals-load=OFF", "--upgrade=NONE", "--super-read-only=ON", "--tmpdir=/work")
+	if err = cmd.Start(); err != nil {
+		return nil, err
+	}
+	s := &Sandbox{cmd: cmd, done: make(chan struct{})}
+	go func() { _ = cmd.Wait(); close(s.done) }()
+	wait, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-s.done:
+			return nil, errors.New("server exited")
+		case <-wait.Done():
+			s.Close()
+			return nil, wait.Err()
+		case <-tick.C:
+			if v, e := s.Check(wait, "SELECT 1"); e == nil && v.Integer != nil && *v.Integer == 1 {
+				return s, nil
+			}
+		}
+	}
+}
+
+type Sandbox struct {
+	cmd  *exec.Cmd
+	done chan struct{}
+}
+
+func (s *Sandbox) Close() {
+	_ = s.cmd.Process.Kill()
+	<-s.done
+}
+
+type limited struct{ buf bytes.Buffer }
+
+func (w *limited) Write(p []byte) (int, error) {
+	if w.buf.Len()+len(p) > 64 {
+		return 0, errInvalid
+	}
+	return w.buf.Write(p)
+}
+
+func (s *Sandbox) Check(ctx context.Context, q string) (engine.Scalar, error) {
+	q = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(q), ";"))
+	if !strings.HasPrefix(strings.ToUpper(q), "SELECT ") || strings.ContainsAny(q, ";\\\x00") {
+		return engine.Scalar{}, errInvalid
+	}
+	cmd := command(ctx, "/work", "mysql", "--no-defaults", "--protocol=socket", "--socket="+socket, "--user=root", "--batch", "--binary-mode", "--skip-column-names", "--init-command=SET SESSION TRANSACTION READ ONLY")
+	cmd.Stdin = strings.NewReader(q + ";\n")
+	var out limited
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil {
+		return engine.Scalar{}, err
+	}
+	n, err := strconv.ParseInt(strings.TrimSuffix(out.buf.String(), "\n"), 10, 64)
+	if err != nil {
+		return engine.Scalar{}, errInvalid
+	}
+	v := engine.Scalar{Integer: &n}
+	if n == 0 || n == 1 {
+		b := n == 1
+		v.Boolean = &b
+	}
+	return v, nil
+}

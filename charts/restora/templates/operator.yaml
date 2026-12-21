@@ -44,7 +44,7 @@ spec:
             - name: RESTORA_NAMESPACES
               value: {{ include "restora.namespaces" . | quote }}
             - name: RESTORA_RUNNER_IMAGE
-              value: {{ .Values.runnerImage | quote }}
+              value: {{ default (printf "ghcr.io/madonnaz/restora-runner-postgres:%%s-%s" .Chart.AppVersion) .Values.runnerImage | quote }}
             - name: RESTORA_RUNNER_SA
               value: {{ include "restora.sa" . | quote }}
             - name: RESTORA_SETTINGS

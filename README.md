@@ -4,13 +4,15 @@
 
 Restora tests PostgreSQL backups by restoring them in a temporary instance, running data checks and recording the exact artifact and outcome. You can point it at existing S3 dumps with read-only credentials or ask it to create custom-format backups. The Kubernetes operator and standalone CLI share the storage and PostgreSQL code.
 
-This is a development build of the PostgreSQL MVP. The API is `restora.sh/v1alpha1`. Build the images locally. The registry names in the chart are placeholders for a future release.
+This is a development build of the PostgreSQL MVP. The API is `restora.sh/v1alpha1`. Build locally or use [container images](#container-images) from a successful GitHub Actions run.
 
 [Configuration examples](examples/README.md) · [Helm chart](charts/restora/README.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
+Experimental [Percona Server for MySQL verification](examples/percona.md) uses a separate, opt-in runner for full, compressed XtraBackup 8.0 copies. The published PostgreSQL images do not include Percona tools.
+
 ## Try it locally
 
-Use Go 1.26.5 or later, Make, Bash, Docker, OpenSSL and Python 3. The Kubernetes tests also use kubectl and Helm. Run from the repository root.
+Use Go 1.26.12 or later, Make, Bash, Docker, OpenSSL and Python 3. The Kubernetes tests also use kubectl and Helm. Run from the repository root.
 
 ```sh
 make check
@@ -34,6 +36,45 @@ bin/restora verify --from s3://example-bucket/payments/backup.sql.gz \
 ```
 
 For scheduled checks, adapt the [existing backup policy](examples/existing-postgres.yaml). Its checksum setting requires a matching sidecar. Use the [read-only storage example](examples/storage-readonly.yaml) in the same namespace. The example uses a wildcard, so grant permission to list the prefix as well as read the matching objects. Verification is opt-in. The external source never participates in Restora deletion.
+
+## CLI downloads
+
+Download the `restora-cli-<commit>` artifact from a [workflow run](https://github.com/madonnaz/restora/actions/workflows/ci.yml). It contains Linux, macOS (Darwin) and Windows archives for AMD64 and ARM64. Extract the artifact and run `sha256sum --check SHA256SUMS` or `shasum -a 256 -c SHA256SUMS` in the archive directory. Extract the archive for your platform and run `restora version`. Artifacts expire after 14 days.
+
+## Container images
+
+Pull requests and pushes to `main` run the Go tests, race detector, generated file checks, Helm tests and end-to-end recovery tests. Manual runs only test and build. After all checks pass, pushes to `main` and stable version tags such as `v0.1.0` publish Linux images for AMD64 and ARM64 to GHCR.
+
+| Image | Main branch | Example release |
+| --- | --- | --- |
+| `ghcr.io/madonnaz/restora-operator` | `main` | `0.1.0` |
+| `ghcr.io/madonnaz/restora-runner-postgres` | `16-main` | `16-0.1.0` |
+| `ghcr.io/madonnaz/restora-runner-postgres` | `17-main` | `17-0.1.0` |
+| `ghcr.io/madonnaz/restora-runner-postgres` | `18-main` | `18-0.1.0` |
+| `ghcr.io/madonnaz/restora-runner-percona` | `8.0.36-main` | `8.0.36-0.1.0` |
+
+Before publication, Trivy scans both architectures of all five images. Percona also runs recovery tests on native AMD64 and ARM64 hosts. Its release requires reports covering Oracle Linux packages and the Go runner on both architectures with zero HIGH or CRITICAL findings, including findings without a fix. The workflow retains JSON reports for HIGH and CRITICAL findings for 14 days. A failed scan or a CRITICAL finding with a known fix blocks publication of all images and the chart.
+
+For a specific build, copy the tags from the [workflow summary](https://github.com/madonnaz/restora/actions/workflows/ci.yml). The operator uses `sha-<full-commit>` and the runners use `<version>-sha-<full-commit>`, where the version is the PostgreSQL major or `8.0.36` for Percona. Use matching revisions for the operator and runners.
+
+## Install from GHCR
+
+The workflow publishes the Helm chart after the images. Copy the exact chart version from the workflow summary. Main builds use a prerelease chart version and select images by commit. A tag such as `v0.1.0` produces chart and image version `0.1.0`. The chart includes all five CRDs. Follow the [chart notes](charts/restora/README.md) for CRD upgrades and namespace permissions.
+
+```sh
+helm upgrade --install restora oci://ghcr.io/madonnaz/charts/restora \
+  --version "$CHART_VERSION" --namespace backups --create-namespace
+```
+
+To try a main build from a checkout with access to the packages, run
+
+```sh
+make generate
+revision="sha-$(git rev-parse HEAD)"
+helm upgrade --install restora charts/restora --namespace backups --create-namespace \
+  --set-string image.tag="$revision" \
+  --set-string runnerImage="ghcr.io/madonnaz/restora-runner-postgres:%s-$revision"
+```
 
 ## Install from source
 

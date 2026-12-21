@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	api "github.com/madonnaz/restora/api/v1alpha1"
 	"github.com/madonnaz/restora/internal/controller"
+	"github.com/madonnaz/restora/internal/version"
 	"k8s.io/client-go/kubernetes/scheme"
 	"os"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -46,7 +47,7 @@ func main() {
 	must(err)
 	c := controller.Controller{Client: mgr.GetClient(), Image: os.Getenv("RESTORA_RUNNER_IMAGE"), SA: os.Getenv("RESTORA_RUNNER_SA")}
 	if c.Image == "" {
-		c.Image = "ghcr.io/madonnaz/restora-runner-postgres:%s-0.1.0"
+		c.Image = version.Runner("%s")
 	}
 	if s := os.Getenv("RESTORA_SETTINGS"); s != "" {
 		must(json.Unmarshal([]byte(s), &c.Config))

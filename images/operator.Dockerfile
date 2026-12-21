@@ -1,4 +1,5 @@
 FROM scratch
-COPY operator /operator
+ARG TARGETARCH
+COPY ${TARGETARCH}/operator /operator
 USER 65532:65532
 ENTRYPOINT ["/operator"]

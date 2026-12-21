@@ -1,0 +1,27 @@
+apiVersion: restora.sh/v1alpha1
+kind: BackupPolicy
+metadata:
+  name: shop-percona
+  namespace: backups
+spec:
+  source:
+    existingBackups:
+      match: "*-full_backup"
+      minAge: 15m
+      format: xbstream
+      percona: {version: "8.0.36"}
+  storage:
+    ref: external-s3
+    prefix: shop/xtrabackup/
+  verification:
+    enabled: true
+    schedule: "0 6 * * *"
+    timeout: 2h
+    scratch:
+      emptyDir:
+        sizeLimit: 150Gi
+    checks:
+      - name: orders
+        sql:
+          query: SELECT COUNT(*) FROM shop.orders
+          expect: {gt: 0}

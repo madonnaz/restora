@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/madonnaz/restora/internal/version"
 	"io"
 	"net"
 	"net/url"
@@ -20,6 +21,7 @@ import (
 	"github.com/madonnaz/restora/internal/scheduler"
 	"github.com/madonnaz/restora/pkg/checks"
 	"github.com/madonnaz/restora/pkg/engine"
+	"github.com/madonnaz/restora/pkg/engine/percona"
 	pg "github.com/madonnaz/restora/pkg/engine/postgres"
 	"github.com/madonnaz/restora/pkg/manifest"
 	"github.com/madonnaz/restora/pkg/report"
@@ -46,7 +48,17 @@ func main() {
 	if op == "sandbox" {
 		out.Operation = "verify"
 	}
-	err := execute(context.Background(), op, t, &out)
+	ctx := context.Background()
+	if (op == "fetch" || op == "sandbox") && (t.Format == "xbstream" || t.Format == "xbcloud") {
+		var cancel context.CancelFunc
+		ctx, cancel = percona.Guard(ctx)
+		defer cancel()
+	}
+	err := execute(ctx, op, t, &out)
+	if errors.Is(context.Cause(ctx), percona.ErrSpace) {
+		err = percona.ErrSpace
+		out.Reason = "InsufficientScratchSpace"
+	}
 	out.DurationSeconds = int64(time.Since(start).Seconds())
 	out.Success = err == nil
 	if err != nil && out.Reason == "" {
@@ -195,7 +207,7 @@ func execute(ctx context.Context, op string, t run.Task, out *run.Outcome) error
 			return err
 		}
 		defer c.CloseSnapshot()
-		m := manifest.Manifest{ID: t.UID, BackupUID: t.UID, PolicyUID: t.PolicyUID, Policy: t.Policy, Database: db, CreatedAt: t.Started, RunnerVersion: "0.1.0", Dump: d}
+		m := manifest.Manifest{ID: t.UID, BackupUID: t.UID, PolicyUID: t.PolicyUID, Policy: t.Policy, Database: db, CreatedAt: t.Started, RunnerVersion: version.Version, Dump: d}
 		r, w := io.Pipe()
 		dumpCtx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
@@ -279,7 +291,11 @@ func execute(ctx context.Context, op string, t run.Task, out *run.Outcome) error
 			}
 		}()
 		downloadStart := time.Now()
-		_, err = st.Download(ctx, o, f)
+		sum, err := st.DownloadExternal(ctx, o, t.Format, f)
+		if err == nil && (t.Format == "xbstream" || t.Format == "xbcloud") {
+			out.ComputedOnly = o.SHA256 == ""
+			out.Artifact.Checksum = &api.Hash{Algorithm: "sha256", Value: sum}
+		}
 		out.DownloadDuration = time.Since(downloadStart).Round(time.Millisecond).String()
 		if err != nil {
 			return err
@@ -327,6 +343,33 @@ func sandbox(ctx context.Context, t run.Task, out *run.Outcome) (failure error) 
 	if err := offline(); err != nil {
 		return pg.ErrIsolationRequired
 	}
+	if t.Format == "xbstream" || t.Format == "xbcloud" {
+		if t.Input == "" {
+			t.Input = "/work/backup"
+			defer os.Remove(t.Input)
+		}
+		for _, rule := range t.Checks {
+			if rule.SQL == nil {
+				out.Reason = "UnsupportedCheck"
+				return errors.New("only SQL checks supported")
+			}
+		}
+		f, err := os.Open(t.Input)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		start := time.Now()
+		box, err := percona.Start(ctx, f, &out.Stage)
+		out.RestoreDuration = time.Since(start).Round(time.Millisecond).String()
+		if err != nil {
+			out.Reason = "PerconaRestoreFailed"
+			return err
+		}
+		defer box.Close()
+		out.Stage = "Checking"
+		return runChecks(ctx, t, out, box, verificationTime)
+	}
 	c := pg.Config{Isolated: true, Scratch: scratch, Major: t.Major}
 	box, err := c.StartSandbox(ctx)
 	if err != nil {
@@ -372,6 +415,10 @@ func sandbox(ctx context.Context, t run.Task, out *run.Outcome) (failure error) 
 	if e = convert(stats, out.Statistics); e != nil {
 		return e
 	}
+	return runChecks(ctx, t, out, box, verificationTime)
+}
+func runChecks(ctx context.Context, t run.Task, out *run.Outcome, box checks.Queryer, verificationTime time.Time) error {
+	var err error
 	var rules []checks.Check
 	if err = convert(t.Checks, &rules); err != nil {
 		return err

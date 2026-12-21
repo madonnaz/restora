@@ -23,6 +23,7 @@ type Task struct {
 }
 type Outcome struct {
 	report.Result
+	ComputedOnly     bool            `json:"computedOnly,omitempty"`
 	Artifact         *api.Artifact   `json:"artifact,omitempty"`
 	Database         *api.SourceInfo `json:"database,omitempty"`
 	LastModified     *time.Time      `json:"lastModified,omitempty"`

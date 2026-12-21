@@ -1,4 +1,6 @@
-# PostgreSQL examples
+# Configuration examples
+
+For physical MySQL backups, see [Percona Server verification](percona.md). The workflows below use PostgreSQL.
 
 Use the [installation instructions](../README.md#install-from-source) first. These examples target the `backups` namespace. Choose one workflow. Applying every file would schedule jobs and request restores.
 

@@ -17,10 +17,14 @@ kindctl create cluster --name "$name" --kubeconfig "$KUBECONFIG" --wait 120s
 [[ $(kubectl config current-context) == "kind-$name" ]]
 kindctl load docker-image --name "$name" restora-operator:"$name" restora-runner:17-"$name"
 platform=linux/$(go env GOARCH)
+docker pull --platform "$platform" postgres:17-bookworm
 docker pull --platform "$platform" bitnamilegacy/minio:latest
 docker save --platform "$platform" postgres:17-bookworm bitnamilegacy/minio:latest |
   docker exec -i "$name-control-plane" ctr -n k8s.io images import --platform "$platform" -
-helm install restora charts/restora --set image.repository=restora-operator --set image.tag="$name" \
+if [[ "${RESTORA_TEST_PERCONA:-}" == 1 ]]; then
+  kindctl load docker-image --name "$name" restora-percona:dev
+fi
+helm install restora charts/restora --set runners.percona=restora-percona:dev --set image.repository=restora-operator --set image.tag="$name" \
   --set runnerImage="restora-runner:17-$name" --wait --timeout 120s
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout "$work/private.key" -out "$work/public.crt" \
   -subj '/CN=minio' -addext 'subjectAltName=DNS:minio,DNS:localhost' 2>/dev/null
@@ -60,6 +64,17 @@ kubectl exec pg -- psql -U postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE recov
   -c 'CREATE TABLE transient_cache(id integer); INSERT INTO transient_cache VALUES (1); CREATE TABLE orders(id integer); INSERT INTO orders SELECT generate_series(1,1000)'
 kubectl apply -f test/kind/policy.yaml
 kubectl wait --for=condition=Ready bp/smoke --timeout=150s
+if [[ "${RESTORA_TEST_PERCONA:-}" == 1 ]]; then
+  docker run --rm -i --network none --entrypoint bash restora-percona:dev < test/percona/fixture.sh |
+    mc pipe local/backups/shop/xtrabackup/test-full_backup
+  sed -e 's/external-s3/test-storage/' -e 's/namespace: backups/namespace: default/' \
+    -e 's/minAge: 15m/minAge: 1s/' -e 's/150Gi/2Gi/' -e 's/enabled: true/enabled: true\
+    runOnCreate: true/' \
+    examples/existing-percona.yaml > "$work/percona.yaml"
+  sleep 2
+  kubectl apply -f "$work/percona.yaml"
+  kubectl wait --for=condition=Ready bp/shop-percona --timeout=120s
+fi
 restore() { bin/restora restore --policy smoke --latest-verified --target-url-secret recovery --yes --wait --timeout 2m; }
 restore
 [[ $(kubectl exec pg -- psql -U postgres recovery -Atc 'SELECT count(*) FROM orders') == 1000 ]]

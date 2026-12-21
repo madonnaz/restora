@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/madonnaz/restora/internal/clustercli"
 	"github.com/madonnaz/restora/internal/standalone"
+	"github.com/madonnaz/restora/internal/version"
 	"os"
 	"os/signal"
 	"strings"
@@ -19,7 +20,7 @@ func main() {
 		return
 	}
 	if args[0] == "--version" || args[0] == "version" {
-		fmt.Println("0.1.0-dev")
+		fmt.Println(version.Version)
 		return
 	}
 	for _, a := range args {

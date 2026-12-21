@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/madonnaz/restora/internal/version"
 	"io"
 	"net/url"
 	"os"
@@ -88,7 +89,7 @@ func parse(args []string) (o options, err error) {
 	if o.command == "verify" {
 		f.StringVar(&checkFile, "checks", "", "YAML list of verification checks")
 		f.StringVar(&o.image, "runner-image", "", "sandbox image")
-		f.StringVar(&o.format, "format", "", "pg_dump_custom or pg_dump_plain")
+		f.StringVar(&o.format, "format", "", "pg_dump_custom, pg_dump_plain, xbstream or xbcloud")
 		f.StringVar(&o.compression, "compression", "", "gzip for external plain SQL")
 	}
 	if f.Parse(args[1:]) != nil || f.NArg() != 0 || o.timeout <= 0 || (o.output != "json" && o.output != "table") {
@@ -123,7 +124,11 @@ func parse(args []string) (o options, err error) {
 				return o, errArgs
 			}
 		} else {
-			if o.major != "16" && o.major != "17" && o.major != "18" {
+			if o.percona() {
+				if o.major != "" || o.compression != "" || o.image == "" || (o.format == "xbcloud" && !strings.HasSuffix(o.key, ".md5")) {
+					return o, errArgs
+				}
+			} else if o.major != "16" && o.major != "17" && o.major != "18" {
 				return o, errArgs
 			}
 			if o.checksum != "" || o.command == "restore" {
@@ -135,7 +140,7 @@ func parse(args []string) (o options, err error) {
 			if o.format == "" {
 				o.format = "pg_dump_custom"
 			}
-			if o.format != "pg_dump_custom" && o.format != "pg_dump_plain" || o.compression != "" && (o.format != "pg_dump_plain" || o.compression != "gzip") {
+			if !o.percona() && o.format != "pg_dump_custom" && o.format != "pg_dump_plain" || o.compression != "" && (o.format != "pg_dump_plain" || o.compression != "gzip") {
 				return o, errArgs
 			}
 		}
@@ -157,7 +162,7 @@ func parse(args []string) (o options, err error) {
 					count++
 				}
 			}
-			if count != 1 || c.DataFreshness != nil && !isManifest && c.DataFreshness.RelativeTo != "VerificationTime" {
+			if o.percona() && c.SQL == nil || count != 1 || c.DataFreshness != nil && !isManifest && c.DataFreshness.RelativeTo != "VerificationTime" {
 				return o, errArgs
 			}
 		}
@@ -308,7 +313,7 @@ func (o options) backup(ctx context.Context, s *s3.Store) error {
 	}
 	now := time.Now().UTC()
 	uid := rand.Text()
-	m := manifest.Manifest{BackupUID: uid, ID: now.Format("150405-") + uid, PolicyUID: o.policyUID, Policy: "standalone", CreatedAt: now, Database: db, Dump: c.Dump, RunnerVersion: "0.1.0"}
+	m := manifest.Manifest{BackupUID: uid, ID: now.Format("150405-") + uid, PolicyUID: o.policyUID, Policy: "standalone", CreatedAt: now, Database: db, Dump: c.Dump, RunnerVersion: version.Version}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	rd, wr := io.Pipe()
@@ -347,7 +352,7 @@ func (o options) download(ctx context.Context, s *s3.Store, e s3.Entry) error {
 		return err
 	}
 	defer f.Close()
-	if _, err = s.Download(ctx, e.Object, f); err != nil {
+	if e.Object.SHA256, err = s.DownloadExternal(ctx, e.Object, o.format, f); err != nil {
 		if o.command == "verify" {
 			recordInterrupted(ctx, s, e, "Downloading", err)
 		}

@@ -76,8 +76,9 @@ func TestHistoryProtectsUncertainAndForeignRestores(t *testing.T) {
 
 func TestRunnerSelection(t *testing.T) {
 	c := Controller{Image: "registry/postgres:%s"}
+	c.Config.Runners.Percona = "registry/pxb:8.0"
 	c.Config.Runners.Postgres = map[string]string{"17": "registry/custom:17"}
-	for major, want := range map[string]string{"": "registry/custom:17", "17": "registry/custom:17", "16": "registry/postgres:16", "18": "registry/postgres:18"} {
+	for major, want := range map[string]string{"percona": "registry/pxb:8.0", "": "registry/custom:17", "17": "registry/custom:17", "16": "registry/postgres:16", "18": "registry/postgres:18"} {
 		if got := c.image(major); got != want {
 			t.Errorf("image(%q) = %q, want %q", major, got, want)
 		}

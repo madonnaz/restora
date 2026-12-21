@@ -15,7 +15,10 @@ import (
 )
 
 type Settings struct {
-	Runners    struct{ Postgres map[string]string }
+	Runners struct {
+		Postgres map[string]string
+		Percona  string
+	}
 	History    struct{ SuccessfulLimit, FailedLimit int }
 	Storage    struct{ HealthCheckInterval string }
 	Defaults   map[string]api.VerificationOptions

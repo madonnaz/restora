@@ -1,6 +1,4 @@
-<img src="assets/restora.png" width="112" alt="Restora">
-
-# Restora
+<h1><img src="assets/restora.png" width="60" alt="" align="middle"> Restora</h1>
 
 **In Restora We Trust**
 

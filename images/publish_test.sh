@@ -11,11 +11,17 @@ export LOG="$work/oras.log"
 cat > "$work/oras" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "$LOG"
+case "$1" in
+  resolve) echo "sha256:example" ;;
+  manifest) echo '{"manifests":[{"platform":{"os":"linux","architecture":"amd64"}},{"platform":{"os":"linux","architecture":"arm64"}}]}' ;;
+  pull) cp bin/chart/restora-test.tgz "$6/" ;;
+esac
 STUB
 chmod +x "$work/oras"
 cp "$work/oras" "$work/helm"
 mkdir -p "$work/bin/oci" "$work/bin/chart" "$work/images"
 cp images/publish.sh images/percona-gate.sh "$work/images/"
+touch "$work/bin/chart/restora-test.tgz"
 echo bin/chart/restora-test.tgz > "$work/bin/chart/path"
 for name in operator percona runner-16 runner-17 runner-18; do
   echo '{"containerimage.digest":"sha256:example"}' > "$work/bin/oci/$name.json"

@@ -14,11 +14,18 @@ else
 fi
 
 publish() {
-  local name=$1 repo=$2 prefix=$3 digest
+  local name=$1 repo=$2 prefix=$3 digest ref
   local image="ghcr.io/$GITHUB_REPOSITORY-$repo"
   local tag="$image:$prefix$version" sha="$image:${prefix}sha-$GITHUB_SHA"
   digest=$(jq -er '."containerimage.digest"' "bin/oci/$name.json")
   oras cp --from-oci-layout "bin/oci/$name@$digest" "$sha,$prefix$version"
+  for ref in "$sha" "$tag"; do
+    test "$(oras resolve "$ref")" = "$digest"
+    echo "Verified $ref at $digest"
+  done
+  oras manifest fetch "$image@$digest" | jq -e '
+    [.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]
+  ' >/dev/null
   printf '%s\n' "- \`$tag\` (\`$sha\`)" >> "$GITHUB_STEP_SUMMARY"
 }
 bash images/percona-gate.sh
@@ -29,4 +36,8 @@ done
 publish operator operator ""
 chart=$(cat bin/chart/path)
 helm push "$chart" oci://ghcr.io/madonnaz/charts
-printf '%s\n' "- \`oci://ghcr.io/madonnaz/charts/restora\` version \`$(basename "$chart" .tgz | cut -d- -f2-)\`" >> "$GITHUB_STEP_SUMMARY"
+chart_version=$(basename "$chart" .tgz | cut -d- -f2-)
+mkdir -p bin/chart/verified
+helm pull oci://ghcr.io/madonnaz/charts/restora --version "$chart_version" --destination bin/chart/verified
+cmp "$chart" "bin/chart/verified/$(basename "$chart")"
+printf '%s\n' "- \`oci://ghcr.io/madonnaz/charts/restora\` version \`$chart_version\`" >> "$GITHUB_STEP_SUMMARY"

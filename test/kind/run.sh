@@ -7,12 +7,23 @@ export KUBECONFIG="$work/config"
 name=restora-e2e-$(openssl rand -hex 5)
 kindctl() { go run sigs.k8s.io/kind@v0.31.0 "$@"; }
 cleanup() {
+  if [[ $? != 0 && $(kubectl config current-context 2>/dev/null) == "kind-$name" ]]; then
+    kubectl get nodes,pods,jobs -o wide || true
+    kubectl get bp,bk,vf,rst -o json | jq '.items[] | {kind,name:.metadata.name,status}' || true
+    kubectl get events --sort-by=.metadata.creationTimestamp | tail -50 || true
+    df -h . || true
+  fi
   kindctl delete cluster --name "$name" --kubeconfig "$KUBECONFIG"
   docker image rm "restora-operator:$name" "restora-runner:17-$name" >/dev/null || true
   rm -rf "$work"
 }
 make generate build images PG=17 TAG="$name"
 trap cleanup EXIT
+# Reclaim intermediate Percona build layers before kind duplicates the images.
+if [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
+  docker builder prune --all --force
+  df -h .
+fi
 kindctl create cluster --name "$name" --kubeconfig "$KUBECONFIG" --wait 120s
 [[ $(kubectl config current-context) == "kind-$name" ]]
 kindctl load docker-image --name "$name" restora-operator:"$name" restora-runner:17-"$name"

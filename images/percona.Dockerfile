@@ -23,5 +23,5 @@ ARG TARGETARCH
 COPY ${TARGETARCH}/runner /usr/local/bin/restora-runner
 ENV HOME=/tmp TMPDIR=/tmp
 USER 1001:1001
-RUN mysqld --version && mysql --version && xtrabackup --version && xbstream --version && zstd --version && lz4 --version
+RUN test -r /usr/share/percona-server/english/errmsg.sys && mysqld --version && mysql --version && xtrabackup --version && xbstream --version && zstd --version && lz4 --version
 ENTRYPOINT ["/usr/local/bin/restora-runner"]

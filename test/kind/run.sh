@@ -29,6 +29,39 @@ docker save --platform "$platform" postgres:17-bookworm bitnamilegacy/minio:late
   docker exec -i "$name-control-plane" ctr -n k8s.io images import --platform "$platform" -
 if [[ "${RESTORA_TEST_PERCONA:-}" == 1 ]]; then
   kindctl load docker-image --name "$name" restora-percona:dev
+  # Check the imported runtime independently of backup data, using an empty volume.
+  kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata: {name: percona-runtime}
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1001
+    runAsGroup: 1001
+    fsGroup: 1001
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+  - name: runtime
+    image: restora-percona:dev
+    imagePullPolicy: Never
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: {drop: ["ALL"]}
+    command: ["/bin/bash", "-ec"]
+    args:
+    - |
+      test -r /usr/share/percona-server/english/errmsg.sys
+      exec mysqld --no-defaults --initialize-insecure --skip-networking --basedir=/usr --lc-messages-dir=/usr/share/percona-server --datadir=/work/data --tmpdir=/work
+    volumeMounts: [{name: work, mountPath: /work}]
+  volumes: [{name: work, emptyDir: {sizeLimit: 2Gi}}]
+YAML
+  kubectl logs -f percona-runtime --pod-running-timeout=60s
+  kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/percona-runtime --timeout=30s
+  kubectl delete pod percona-runtime
 fi
 helm install restora charts/restora --set runners.percona=restora-percona:dev --set image.repository=restora-operator --set image.tag="$name" \
   --set runnerImage="restora-runner:17-$name" --wait --timeout 120s

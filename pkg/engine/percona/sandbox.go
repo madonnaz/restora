@@ -73,8 +73,12 @@ func (w *startupLog) Write(p []byte) (int, error) {
 var serverCode = regexp.MustCompile(`\[ERROR\] \[MY-([0-9]{6})\]`)
 
 func (w *startupLog) failure() error {
-	if m := serverCode.FindSubmatch(w.buf.Bytes()); m != nil {
-		return ServerError(m[1])
+	if matches := serverCode.FindAllSubmatch(w.buf.Bytes(), 5); len(matches) > 0 {
+		codes := make([]string, 0, len(matches))
+		for _, m := range matches {
+			codes = append(codes, string(m[1]))
+		}
+		return ServerError(strings.Join(codes, "MY"))
 	}
 	return errors.New("server exited")
 }
@@ -116,7 +120,7 @@ func Start(ctx context.Context, f *os.File, stage *string) (*Sandbox, error) {
 		return nil, err
 	}
 	*stage = "StartingSandbox"
-	cmd := command(ctx, dir, "mysqld", "--no-defaults", "--datadir="+dir, "--socket="+socket, "--pid-file=/work/server.pid", "--skip-networking", "--mysqlx=OFF", "--skip-grant-tables", "--secure-file-priv=NULL", "--skip-log-bin", "--skip-replica-start", "--event-scheduler=DISABLED", "--persisted-globals-load=OFF", "--upgrade=NONE", "--super-read-only=ON", "--innodb-use-native-aio=OFF", "--innodb-flush-method=fsync", "--tmpdir=/work")
+	cmd := command(ctx, dir, "mysqld", "--no-defaults", "--basedir=/usr", "--lc-messages-dir=/usr/share/percona-server", "--character-sets-dir=/usr/share/percona-server/charsets", "--datadir="+dir, "--socket="+socket, "--pid-file=/work/server.pid", "--skip-networking", "--mysqlx=OFF", "--skip-grant-tables", "--secure-file-priv=NULL", "--skip-log-bin", "--skip-replica-start", "--event-scheduler=DISABLED", "--persisted-globals-load=OFF", "--upgrade=NONE", "--super-read-only=ON", "--innodb-use-native-aio=OFF", "--innodb-flush-method=fsync", "--tmpdir=/work")
 	var log startupLog
 	cmd.Stderr = &log
 	if err = cmd.Start(); err != nil {

@@ -54,9 +54,9 @@ spec:
     command: ["/bin/bash", "-ec"]
     args:
     - |
-      test -r /usr/share/percona-server/english/errmsg.sys
-      exec mysqld --no-defaults --initialize-insecure --skip-networking --basedir=/usr --lc-messages-dir=/usr/share/percona-server --datadir=/work/data --tmpdir=/work
-    volumeMounts: [{name: work, mountPath: /work}]
+      test -r /usr/share/mysql/english/errmsg.sys
+      exec mysqld --no-defaults --initialize-insecure --skip-networking --basedir=/usr --lc-messages-dir=/usr/share/mysql --datadir=/var/lib/mysql/data --tmpdir=/var/lib/mysql
+    volumeMounts: [{name: work, mountPath: /var/lib/mysql}]
   volumes: [{name: work, emptyDir: {sizeLimit: 2Gi}}]
 YAML
   kubectl logs -f percona-runtime --pod-running-timeout=60s

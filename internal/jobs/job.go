@@ -52,9 +52,11 @@ func (cfg Settings) Build(name, ns, image, sa string, t run.Task, opts api.Verif
 		labels["restora.sh/policy-uid"] = t.PolicyUID
 	}
 	// Match the unprivileged user and writable directory ownership in each image.
+	work := "/work"
 	id := int64(999)
 	if t.Major == "percona" {
 		id = 1001
+		work = "/var/lib/mysql"
 	}
 	p := v.PodSpec{ServiceAccountName: sa, RestartPolicy: v.RestartPolicyNever, AutomountServiceAccountToken: ptr.To(false), NodeSelector: sch.NodeSelector, Tolerations: sch.Tolerations, Affinity: sch.Affinity, PriorityClassName: sch.PriorityClassName,
 		SecurityContext: &v.PodSecurityContext{RunAsNonRoot: ptr.To(true), RunAsUser: ptr.To(id), RunAsGroup: ptr.To(id), FSGroup: ptr.To(id), SeccompProfile: &v.SeccompProfile{Type: v.SeccompProfileTypeRuntimeDefault}}}
@@ -81,7 +83,7 @@ func (cfg Settings) Build(name, ns, image, sa string, t run.Task, opts api.Verif
 	// Kubernetes expands $(VAR) in literal environment values. Escape the task to preserve SQL.
 	raw := strings.ReplaceAll(string(task), "$", "$$")
 	c := v.Container{Name: "runner", Image: image, ImagePullPolicy: v.PullIfNotPresent, Args: []string{t.Operation}, Env: []v.EnvVar{{Name: "RESTORA_TASK", Value: raw}, {Name: "RESTORA_TERMINATION", Value: "1"}},
-		VolumeMounts:    []v.VolumeMount{{Name: "work", MountPath: "/work"}},
+		VolumeMounts:    []v.VolumeMount{{Name: "work", MountPath: work}},
 		SecurityContext: &v.SecurityContext{AllowPrivilegeEscalation: ptr.To(false), ReadOnlyRootFilesystem: ptr.To(true), Capabilities: &v.Capabilities{Drop: []v.Capability{"ALL"}}}}
 	if opts.Resources != nil {
 		c.Resources = *opts.Resources

@@ -19,7 +19,7 @@ import (
 var ErrSpace = errors.New("insufficient scratch space")
 var errInvalid = errors.New("invalid backup metadata")
 
-const socket = "/work/verify.sock"
+const socket = "/var/lib/mysql/verify.sock"
 
 func metadata(path string) (map[string]string, error) {
 	f, err := os.Open(path)
@@ -57,7 +57,7 @@ func compatible(info, cp map[string]string) bool {
 func command(ctx context.Context, dir, bin string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
-	cmd.Env = []string{"PATH=/usr/bin:/usr/sbin:/bin", "HOME=/work", "TMPDIR=/work", "LC_ALL=C"}
+	cmd.Env = []string{"PATH=/usr/bin:/usr/sbin:/bin", "HOME=/var/lib/mysql", "TMPDIR=/var/lib/mysql", "LC_ALL=C"}
 	return cmd
 }
 
@@ -96,7 +96,7 @@ func Start(ctx context.Context, f *os.File, stage *string) (*Sandbox, error) {
 	if _, err := f.Seek(0, 0); err != nil {
 		return nil, err
 	}
-	dir, err := os.MkdirTemp("/work", "data-")
+	dir, err := os.MkdirTemp("/var/lib/mysql", "data-")
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +120,7 @@ func Start(ctx context.Context, f *os.File, stage *string) (*Sandbox, error) {
 		return nil, err
 	}
 	*stage = "StartingSandbox"
-	cmd := command(ctx, dir, "mysqld", "--no-defaults", "--basedir=/usr", "--lc-messages-dir=/usr/share/percona-server", "--character-sets-dir=/usr/share/percona-server/charsets", "--datadir="+dir, "--socket="+socket, "--pid-file=/work/server.pid", "--skip-networking", "--mysqlx=OFF", "--skip-grant-tables", "--secure-file-priv=NULL", "--skip-log-bin", "--skip-replica-start", "--event-scheduler=DISABLED", "--persisted-globals-load=OFF", "--upgrade=NONE", "--super-read-only=ON", "--innodb-use-native-aio=OFF", "--innodb-flush-method=fsync", "--tmpdir=/work")
+	cmd := command(ctx, dir, "mysqld", "--no-defaults", "--basedir=/usr", "--lc-messages-dir=/usr/share/mysql", "--character-sets-dir=/usr/share/mysql/charsets", "--datadir="+dir, "--socket="+socket, "--pid-file=/var/lib/mysql/server.pid", "--skip-networking", "--mysqlx=OFF", "--skip-grant-tables", "--secure-file-priv=NULL", "--skip-log-bin", "--skip-replica-start", "--event-scheduler=DISABLED", "--persisted-globals-load=OFF", "--upgrade=NONE", "--super-read-only=ON", "--innodb-use-native-aio=OFF", "--innodb-flush-method=fsync", "--tmpdir=/var/lib/mysql")
 	var log startupLog
 	cmd.Stderr = &log
 	if err = cmd.Start(); err != nil {
@@ -171,7 +171,7 @@ func (s *Sandbox) Check(ctx context.Context, q string) (engine.Scalar, error) {
 	if !strings.HasPrefix(strings.ToUpper(q), "SELECT ") || strings.ContainsAny(q, ";\\\x00") {
 		return engine.Scalar{}, errInvalid
 	}
-	cmd := command(ctx, "/work", "mysql", "--no-defaults", "--protocol=socket", "--socket="+socket, "--user=root", "--batch", "--binary-mode", "--skip-column-names", "--init-command=SET SESSION TRANSACTION READ ONLY")
+	cmd := command(ctx, "/var/lib/mysql", "mysql", "--no-defaults", "--protocol=socket", "--socket="+socket, "--user=root", "--batch", "--binary-mode", "--skip-column-names", "--init-command=SET SESSION TRANSACTION READ ONLY")
 	cmd.Stdin = strings.NewReader(q + ";\n")
 	var out limited
 	cmd.Stdout = &out

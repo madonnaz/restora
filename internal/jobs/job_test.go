@@ -40,7 +40,11 @@ func TestPerconaSandboxIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sc := job.Spec.Template.Spec.SecurityContext
+	pod := job.Spec.Template.Spec
+	if pod.InitContainers[0].VolumeMounts[0].MountPath != "/var/lib/mysql" || pod.Containers[0].VolumeMounts[0].MountPath != "/var/lib/mysql" {
+		t.Fatal("expected the MySQL data volume in both containers")
+	}
+	sc := pod.SecurityContext
 	if !*sc.RunAsNonRoot || *sc.RunAsUser != 1001 || *sc.RunAsGroup != 1001 || *sc.FSGroup != 1001 {
 		t.Fatal("Percona must run as the image user")
 	}

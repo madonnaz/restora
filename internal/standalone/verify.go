@@ -35,7 +35,7 @@ func (o options) dockerArgs(name, archive string) []string {
 
 	user, mount, work := "999:999", "--tmpfs", "/work:uid=999,gid=999,mode=0700"
 	if o.percona() {
-		user, mount, work = "1001:1001", "--mount", "type=volume,dst=/work"
+		user, mount, work = "1001:1001", "--mount", "type=volume,dst=/var/lib/mysql"
 	}
 	args := []string{"run", "--rm", "--name", name, "--network", "none", "--user", user, "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "256", "--memory", "2g", "--cpus", "2", mount, work, "--mount", "type=bind,src=" + archive + ",dst=/input/backup,readonly", "-e", "RESTORA_TASK", image, "sandbox"}
 	return args

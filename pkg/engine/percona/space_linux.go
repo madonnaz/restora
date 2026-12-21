@@ -13,7 +13,7 @@ func Guard(ctx context.Context) (context.Context, context.CancelFunc) {
 	run, cancel := context.WithCancelCause(ctx)
 	check := func() {
 		var st unix.Statfs_t
-		if unix.Statfs("/work", &st) != nil || st.Bavail*uint64(st.Bsize) < 256<<20 {
+		if unix.Statfs("/var/lib/mysql", &st) != nil || st.Bavail*uint64(st.Bsize) < 256<<20 {
 			cancel(ErrSpace)
 		}
 	}

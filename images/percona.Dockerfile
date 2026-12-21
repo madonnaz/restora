@@ -9,11 +9,13 @@ RUN microdnf -y --setopt=install_weak_deps=0 update && \
       libaio numactl-libs ncurses-libs procps-ng libstdc++ libgcrypt \
       systemd-libs readline lz4-libs libzstd openssl-libs && \
     microdnf clean all && \
-    mkdir -p /work /var/lib/mysql /var/lib/mysql-files /usr/lib64/mysql/plugin && \
-    chown 1001:1001 /work /var/lib/mysql /var/lib/mysql-files
+    mkdir -p /var/lib/mysql /var/lib/mysql-files /usr/lib64/mysql/plugin && \
+    ln -s /var/lib/mysql /work && \
+    ln -s /usr/share/mysql /usr/share/percona-server && \
+    chown 1001:1001 /var/lib/mysql /var/lib/mysql-files
 COPY --from=server /usr/sbin/mysqld /usr/sbin/
 COPY --from=server /usr/bin/mysql /usr/bin/
-COPY --from=server /usr/share/percona-server/ /usr/share/percona-server/
+COPY --from=server /usr/share/percona-server/ /usr/share/mysql/
 COPY --from=server /usr/lib64/mysql/private/ /usr/lib64/mysql/private/
 COPY --from=server /usr/share/doc/percona-server-server/ /usr/share/doc/percona-server-server/
 COPY --from=pxb /usr/bin/xtrabackup /usr/bin/xbstream /usr/bin/zstd /usr/bin/lz4 /usr/bin/
@@ -23,5 +25,5 @@ ARG TARGETARCH
 COPY ${TARGETARCH}/runner /usr/local/bin/restora-runner
 ENV HOME=/tmp TMPDIR=/tmp
 USER 1001:1001
-RUN test -r /usr/share/percona-server/english/errmsg.sys && mysqld --version && mysql --version && xtrabackup --version && xbstream --version && zstd --version && lz4 --version
+RUN test -r /usr/share/mysql/english/errmsg.sys && mysqld --version && mysql --version && xtrabackup --version && xbstream --version && zstd --version && lz4 --version
 ENTRYPOINT ["/usr/local/bin/restora-runner"]

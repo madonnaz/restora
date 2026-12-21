@@ -113,7 +113,7 @@ func TestPerconaVerification(t *testing.T) {
 			t.Fatal(format, err)
 		}
 		cmd := strings.Join(o.dockerArgs("test", "/tmp/test"), " ")
-		for _, required := range []string{"--network none", "--user 1001:1001", "--read-only", "--cap-drop ALL", "type=volume,dst=/work", "dst=/input/backup,readonly"} {
+		for _, required := range []string{"--network none", "--user 1001:1001", "--read-only", "--cap-drop ALL", "type=volume,dst=/var/lib/mysql", "dst=/input/backup,readonly"} {
 			if !strings.Contains(cmd, required) {
 				t.Fatal(required)
 			}

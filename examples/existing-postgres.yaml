@@ -1,0 +1,29 @@
+apiVersion: restora.sh/v1alpha1
+kind: BackupPolicy
+metadata:
+  name: legacy-payments
+  namespace: backups
+spec:
+  source:
+    existingBackups:
+      match: "**/*.sql.gz"
+      minAge: 15m
+      maxAge: 24h
+      checksum:
+        algorithm: sha256
+        suffix: ".sha256"
+        required: true
+      format: pg_dump_plain
+      compression: gzip
+      postgres: {version: "17"}
+  storage:
+    ref: external-s3
+    prefix: legacy/payments/
+  verification:
+    enabled: true
+    runOnCreate: true
+    schedule: "0 6 * * *"
+    skipAlreadyVerified: true
+    checks:
+      - name: orders
+        tableExists: {table: public.orders}

@@ -1,0 +1,33 @@
+apiVersion: restora.sh/v1alpha1
+kind: Verification
+metadata:
+  name: payments-policy-check
+  namespace: backups
+spec:
+  policyRef: payments
+---
+apiVersion: restora.sh/v1alpha1
+kind: Verification
+metadata:
+  name: payments-manual-check
+  namespace: backups
+spec:
+  backupRef: payments-before-migration
+  checks:
+    - name: users
+      rowCount: {table: public.users, min: 100}
+---
+apiVersion: restora.sh/v1alpha1
+kind: Verification
+metadata:
+  name: legacy-backup-check
+  namespace: backups
+spec:
+  artifact:
+    storageRef: external-s3
+    path: legacy/payments.dump
+    format: pg_dump_custom
+    postgres: {version: "17"}
+  checks:
+    - name: orders
+      tableExists: {table: public.orders}

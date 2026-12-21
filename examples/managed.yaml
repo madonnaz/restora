@@ -1,0 +1,91 @@
+apiVersion: restora.sh/v1alpha1
+kind: BackupPolicy
+metadata:
+  name: payments
+  namespace: backups
+spec:
+  suspend: false
+  source:
+    postgres:
+      host: postgres.backups.svc
+      port: 5432
+      database: payments
+      version: "17"
+      auth:
+        secretRef: {name: payments-db}
+        ssl:
+          mode: verify-full
+          caSecretRef: {name: payments-ca, key: ca.crt}
+      options:
+        compression: {algorithm: zstd, level: 3}
+        excludeSchemas: [monitoring]
+        excludeTables: [public.temp_events]
+        excludeTableData: [public.audit_logs, "public.cache_*"]
+        lockWaitTimeout: 30s
+  storage:
+    ref: production-s3
+    prefix: payments/
+  timeZone: Europe/Warsaw
+  backup:
+    schedule: "0 2 * * *"
+    runOnCreate: false
+    timeout: 1h
+    retries: 2
+    retryDelay: 30s
+    startingDeadline: 1h
+    resources:
+      requests: {cpu: 100m, memory: 128Mi}
+      limits: {cpu: "1", memory: 1Gi}
+  retention:
+    enabled: true
+    dryRun: true
+    keepLast: 5
+    daily: 7
+    weekly: 4
+    monthly: 12
+    yearly: 3
+    keepWithin: 7d
+    keepLastVerified: 3
+    suspendOnVerificationFailure: true
+    maxDeletesPerRun: 10
+  verification:
+    enabled: true
+    schedule: "0 5 * * *"
+    runOnCreate: false
+    startingDeadline: 1h
+    retries: 2
+    retryDelay: 30s
+    timeout: 30m
+    checkTimeout: 30s
+    checks:
+      - name: public-schema
+        schemaExists: {schema: public}
+      - name: users-email
+        columnExists: {table: public.users, column: email}
+      - name: users-exist
+        tableExists: {table: public.users}
+      - name: minimum-users
+        rowCount: {table: public.users, min: 100}
+      - name: transactions-valid
+        sql:
+          query: SELECT COUNT(*) > 0 FROM public.transactions
+          expect: {bool: true}
+      - name: recent-orders
+        severity: Warning
+        dataFreshness:
+          table: public.orders
+          column: created_at
+          maxAge: 2h
+          relativeTo: BackupTime
+      - name: database-size
+        databaseSize: {min: 1Gi}
+      - name: active-users
+        timeout: 2m
+        sql:
+          query: SELECT COUNT(*) FROM public.users WHERE active
+          expect: {gte: 100}
+    resources:
+      requests: {cpu: 500m, memory: 512Mi}
+      limits: {cpu: "2", memory: 2Gi}
+    scratch:
+      emptyDir: {sizeLimit: 20Gi}

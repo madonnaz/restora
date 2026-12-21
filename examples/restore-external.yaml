@@ -1,0 +1,16 @@
+apiVersion: restora.sh/v1alpha1
+kind: Restore
+metadata:
+  generateName: legacy-recovery-
+  namespace: backups
+spec:
+  artifact:
+    storageRef: external-s3
+    path: legacy/payments.dump
+    format: pg_dump_custom
+    postgres: {version: "17"}
+    sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  target:
+    postgres:
+      auth:
+        urlSecretRef: {name: recovery-db}

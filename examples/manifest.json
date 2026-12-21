@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "020000-a82f",
+  "backupUID": "a82f6c39-285a-4b54-a494-9be94e15be54",
+  "policyUID": "8acc2cba-9fbe-45c1-bc72-4a354e0ac122",
+  "policy": "payments",
+  "createdAt": "2026-12-19T02:00:00Z",
+  "database": {"engine": "postgres", "version": "17.2", "name": "payments"},
+  "artifact": {
+    "file": "backup.dump",
+    "format": "pg_dump_custom",
+    "sizeBytes": 2847129301,
+    "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  "dump": {
+    "scope": "partial",
+    "compression": {"algorithm": "zstd", "level": 3},
+    "lockWaitTimeout": "30s",
+    "includeSchemas": [],
+    "excludeSchemas": ["monitoring"],
+    "excludeTables": ["public.temp_events"],
+    "excludeTableData": ["public.audit_logs", "public.cache_*"],
+    "resolved": {
+      "excludedSchemas": ["monitoring"],
+      "excludedTables": ["public.temp_events"],
+      "tablesWithoutData": ["public.audit_logs", "public.cache_users"]
+    }
+  },
+  "runnerVersion": "0.1.0"
+}

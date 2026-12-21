@@ -1,0 +1,9 @@
+apiVersion: restora.sh/v1alpha1
+kind: Backup
+metadata:
+  name: payments-before-migration
+  namespace: backups
+  annotations:
+    restora.sh/pinned: "true"
+spec:
+  policyRef: payments

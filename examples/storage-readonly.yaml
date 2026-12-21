@@ -1,0 +1,12 @@
+apiVersion: restora.sh/v1alpha1
+kind: BackupStorage
+metadata:
+  name: external-s3
+  namespace: backups
+spec:
+  accessMode: ReadOnly
+  s3:
+    bucket: replace-with-your-source-bucket
+    region: eu-central-1
+    auth:
+      secretRef: {name: s3-reader}

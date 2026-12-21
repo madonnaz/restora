@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "operation": "verify",
+  "success": false,
+  "stage": "Checking",
+  "reason": "RowCountBelowThreshold",
+  "summary": {"total": 3, "passed": 2, "failed": 1, "warnings": 0, "skipped": 0},
+  "durationSeconds": 252
+}

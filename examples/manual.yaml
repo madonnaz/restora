@@ -1,0 +1,14 @@
+apiVersion: restora.sh/v1alpha1
+kind: BackupPolicy
+metadata:
+  name: payments-ci
+  namespace: backups
+spec:
+  source:
+    postgres:
+      auth:
+        urlSecretRef: {name: ci-db}
+  storage:
+    ref: production-s3
+  verification:
+    enabled: true

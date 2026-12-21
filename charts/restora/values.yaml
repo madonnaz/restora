@@ -1,0 +1,76 @@
+replicas: 1
+image:
+  repository: ghcr.io/madonnaz/restora-operator
+  tag: ""
+  pullPolicy: IfNotPresent
+runnerImage: "ghcr.io/madonnaz/restora-runner-postgres:%s-0.1.0"
+# Override individual majors with full image references, e.g. {"17": "registry/pg:17"}.
+runners:
+  postgres: {}
+watch:
+  mode: Single
+  namespaces: []
+runnerServiceAccount:
+  create: true
+  name: ""
+resources:
+  requests: {cpu: 50m, memory: 64Mi}
+  limits: {cpu: "1", memory: 256Mi}
+defaults:
+  backup:
+    timeout: 1h
+    retries: 2
+    retryDelay: 30s
+    resources:
+      requests: {cpu: 100m, memory: 128Mi}
+      limits: {cpu: "1", memory: 1Gi}
+  verification:
+    timeout: 30m
+    retries: 2
+    retryDelay: 30s
+    scratch:
+      emptyDir: {sizeLimit: 10Gi}
+    resources:
+      requests: {cpu: 500m, memory: 512Mi}
+      limits: {cpu: "2", memory: 2Gi}
+  restore:
+    timeout: 1h
+    resources:
+      requests: {cpu: 250m, memory: 256Mi}
+      limits: {cpu: "2", memory: 1Gi}
+  discovery:
+    timeout: 2m
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {cpu: 250m, memory: 256Mi}
+  inspect:
+    timeout: 2m
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {cpu: 250m, memory: 256Mi}
+  prune:
+    timeout: 10m
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {cpu: 250m, memory: 256Mi}
+concurrency:
+  backup: 10
+  verification: 3
+  restore: 2
+  inspect: 10
+  discovery: 10
+  prune: 5
+cleanup:
+  successfulJobTTL: 1h
+  failedJobTTL: 24h
+history:
+  successfulLimit: 30
+  failedLimit: 10
+storage:
+  healthCheckInterval: 30m
+scheduling: {}
+# Empty allowlists require trusted policy authors. Restrict these for shared clusters.
+security:
+  allowedSecrets: []
+  allowedEndpoints: []
+  allowedRoleARNs: []

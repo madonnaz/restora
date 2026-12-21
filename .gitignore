@@ -1,0 +1,15 @@
+/bin/
+/charts/restora/crds/
+
+# Local configuration, credentials and database artifacts
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.kubeconfig
+*.dump
+*.sql.gz
+*.bundle
+*.private.md
+.DS_Store

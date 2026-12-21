@@ -1,0 +1,13 @@
+apiVersion: restora.sh/v1alpha1
+kind: BackupStorage
+metadata:
+  name: production-s3
+  namespace: backups
+spec:
+  accessMode: ReadWrite
+  s3:
+    bucket: replace-with-your-bucket
+    region: eu-central-1
+    prefix: managed/
+    auth:
+      secretRef: {name: s3-credentials}

@@ -1,0 +1,266 @@
+package controller
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	api "github.com/madonnaz/restora/api/v1alpha1"
+	"github.com/madonnaz/restora/internal/run"
+	batch "k8s.io/api/batch/v1"
+	core "k8s.io/api/core/v1"
+	m "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+)
+
+func verificationFixture(t *testing.T, objects ...client.Object) *Controller {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	for _, fn := range []func(*runtime.Scheme) error{api.AddToScheme, core.AddToScheme, batch.AddToScheme} {
+		if err := fn(scheme); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return &Controller{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).WithStatusSubresource(&api.Verification{}, &api.BackupPolicy{}, &api.Backup{}, &api.Restore{}).Build()}
+}
+func metadata(name string) m.ObjectMeta {
+	return m.ObjectMeta{Namespace: "ns", Name: name, UID: types.UID(name), Generation: 1}
+}
+func fixturePolicy() *api.BackupPolicy {
+	return &api.BackupPolicy{ObjectMeta: metadata("p"), Spec: api.BackupPolicySpec{Storage: api.Storage{S3: &api.S3{Bucket: "bucket"}}, Source: api.Source{Postgres: &api.Postgres{}}, Verification: &api.VerificationSettings{Enabled: true}}}
+}
+func fixtureCopy(name string, sec int64) (*api.Backup, *api.Verification) {
+	ts := m.NewTime(time.Unix(sec, 0))
+	status := api.OperationStatus{Phase: "Succeeded", PolicyUID: "p", StartedAt: &ts, CompletedAt: &ts}
+	path := "s3://bucket/p/" + name + "/"
+	a := &api.Artifact{URI: path + "backup.dump", ManifestURI: path + "manifest.json", VersionID: "v1", Checksum: &api.Hash{Algorithm: "sha256", Value: "abc"}}
+	b := &api.Backup{ObjectMeta: metadata(name), Spec: api.BackupSpec{PolicyRef: "p"}, Status: api.BackupStatus{OperationStatus: status, Artifact: a, Engine: &api.SourceInfo{MajorVersion: "17"}, Verification: &api.BackupVerification{Phase: "Succeeded", Ref: "check-" + name}}}
+	status.BackupUID = name
+	v := &api.Verification{ObjectMeta: metadata("check-" + name), Status: api.VerificationStatus{OperationStatus: status, Artifact: a.DeepCopy()}}
+	return b, v
+}
+
+func TestLatestVerifiedRechecksEvidence(t *testing.T) {
+	old, pass := fixtureCopy("old", 1)
+	recent, v := fixtureCopy("recent", 2)
+	r := &api.Restore{ObjectMeta: metadata("restore"), Spec: api.RestoreSpec{PolicyRef: "p"}}
+	failed := v.DeepCopy()
+	failed.ObjectMeta = metadata("failed")
+	failed.Status.Phase = "Failed"
+	later := m.NewTime(time.Unix(3, 0))
+	failed.Status.CompletedAt = &later
+	c := verificationFixture(t, fixturePolicy(), recent, v, failed, old, pass)
+	var resolved plan
+	if err := c.resolve(context.Background(), r, &resolved); err != nil || resolved.Task.BackupUID != "old" || resolved.Task.VersionID != "v1" {
+		t.Fatal(resolved, err)
+	}
+	for _, change := range []func(*api.Verification){
+		func(v *api.Verification) { v.Status.Artifact.VersionID = "v2" },
+		func(v *api.Verification) { v.Status.Artifact.Checksum.Value = "changed" },
+		func(v *api.Verification) { v.Status.PolicyUID = "foreign" },
+		func(v *api.Verification) { v.Status.BackupUID = "other" },
+	} {
+		wrong := v.DeepCopy()
+		change(wrong)
+		c = verificationFixture(t, fixturePolicy(), recent, wrong)
+		if err := c.resolve(context.Background(), r, &plan{}); err == nil || err.Error() != "NoVerifiedBackup" {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestMissingPlanDoesNotRetargetRestore(t *testing.T) {
+	b, v := fixtureCopy("new", 1)
+	r := &api.Restore{ObjectMeta: metadata("restore"), Spec: api.RestoreSpec{PolicyRef: "p"}}
+	r.Status.Phase = "Running"
+	r.Status.JobRef = "prior"
+	c := verificationFixture(t, fixturePolicy(), r, b, v)
+	ctx := context.Background()
+	if _, err := c.operation(ctx, r, &r.Status.OperationStatus); err != nil || r.Status.Phase != "OutcomeUnknown" {
+		t.Fatal(err, r.Status)
+	}
+	var plans core.ConfigMapList
+	if err := c.List(ctx, &plans); err != nil || len(plans.Items) != 0 {
+		t.Fatal(err, plans)
+	}
+}
+
+func TestPausedExplicitCheck(t *testing.T) {
+	p := fixturePolicy()
+	p.Spec.Suspend = true
+	b, _ := fixtureCopy("manual", 1)
+	b.Status.Verification = nil
+	b.Annotations = map[string]string{"restora.sh/verify-now": "true"}
+	other, _ := fixtureCopy("scheduled", 2)
+	other.Status.Verification = nil
+	c := verificationFixture(t, p, b, other)
+	ctx := context.Background()
+	if _, err := c.policy(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	var vs api.VerificationList
+	if err := c.List(ctx, &vs); err != nil || len(vs.Items) != 1 || vs.Items[0].Spec.BackupRef != "manual" {
+		t.Fatal(err, vs)
+	}
+}
+
+func TestPolicyUsesCompletionAndSnapshotTime(t *testing.T) {
+	p := fixturePolicy()
+	b, v := fixtureCopy("latest", 3)
+	older, check := fixtureCopy("older", 1)
+	check.CreationTimestamp = m.NewTime(time.Unix(4, 0))
+	check.Status.Phase = "Failed"
+	check.Status.CompletedAt = &check.CreationTimestamp
+	b.CreationTimestamp = m.NewTime(time.Unix(1, 0))
+	older.CreationTimestamp = m.NewTime(time.Unix(2, 0))
+	c := verificationFixture(t, p, b, v, older, check)
+	if _, err := c.policy(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	s := p.Status
+	if s.LastVerifiedBackup == nil || s.LastVerifiedBackup.UID != "latest" || s.LastSuccessfulBackup.UID != "latest" || s.LastBackupAttempt.UID != "older" || metaReason(s.CommonStatus, "Ready") != "Failed" {
+		t.Fatal(s)
+	}
+}
+
+func TestExternalFailureInvalidatesSameKey(t *testing.T) {
+	_, a := fixtureCopy("one", 3)
+	_, b := fixtureCopy("two", 2)
+	for _, v := range []*api.Verification{a, b} {
+		v.Status.BackupUID = ""
+		v.Status.LastModified = v.Status.StartedAt
+	}
+	failed := a.DeepCopy()
+	failed.Status.Phase = "Failed"
+	got := externalSnapshot([]api.Verification{*failed, *a, *b}, "p")
+	if got == nil || got.Artifact.URI != b.Status.Artifact.URI {
+		t.Fatal(got)
+	}
+}
+
+func TestRetentionDefersAfterConcurrentFailure(t *testing.T) {
+	p := fixturePolicy()
+	b, check := fixtureCopy("backup", 2)
+	c := verificationFixture(t, p, b, check)
+	ctx := context.Background()
+	var copies api.BackupList
+	var checks api.VerificationList
+	if err := c.List(ctx, &copies); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.List(ctx, &checks); err != nil {
+		t.Fatal(err)
+	}
+	assertCurrent := func(want bool) {
+		t.Helper()
+		got, err := c.retentionSnapshotCurrent(ctx, p, copies.Items, checks.Items)
+		if err != nil || got != want {
+			t.Fatalf("current=%v err=%v", got, err)
+		}
+	}
+	assertCurrent(true)
+	failed := check.DeepCopy()
+	failed.ObjectMeta = metadata("new-failure")
+	failed.Status.Phase = "Failed"
+	if err := c.Create(ctx, failed); err != nil {
+		t.Fatal(err)
+	}
+	assertCurrent(false)
+}
+
+func TestVerificationPolicyOverride(t *testing.T) {
+	p := fixturePolicy()
+	p.Spec.Verification.Checks = []api.Check{{Name: "inherited"}}
+	p.Spec.Verification.Timeout = "20m"
+	b, _ := fixtureCopy("b", 1)
+	c := verificationFixture(t, p, b)
+	v := &api.Verification{ObjectMeta: metadata("v"), Spec: api.VerificationSpec{PolicyRef: "p"}}
+	v.Spec.Timeout = "2m"
+	for _, want := range []api.Name{"inherited", "overridden"} {
+		var got plan
+		if err := c.resolve(context.Background(), v, &got); err != nil || got.Options.Timeout != "2m" || len(got.Task.Checks) != 1 || got.Task.Checks[0].Name != want {
+			t.Fatal(got, err)
+		}
+		v.Spec.Checks = []api.Check{{Name: "overridden"}}
+	}
+}
+
+func TestVerificationRejectsIncompleteResult(t *testing.T) {
+	v := &api.Verification{ObjectMeta: metadata("v")}
+	job := &batch.Job{ObjectMeta: metadata("job"), Status: batch.JobStatus{Succeeded: 1, Conditions: []batch.JobCondition{{Type: batch.JobComplete, Status: core.ConditionTrue}}}}
+	job.OwnerReferences = []m.OwnerReference{{UID: v.UID, Controller: ptr.To(true)}}
+	pod := &core.Pod{ObjectMeta: metadata("pod")}
+	pod.OwnerReferences = []m.OwnerReference{{UID: job.UID, Controller: ptr.To(true)}}
+	pod.Labels = map[string]string{"batch.kubernetes.io/job-name": job.Name}
+	term := func(name, data string) []core.ContainerStatus {
+		return []core.ContainerStatus{{Name: name, State: core.ContainerState{Terminated: &core.ContainerStateTerminated{Message: data}}}}
+	}
+	pod.Status.InitContainerStatuses = term("fetch", `{"version":1,"operation":"verify","stage":"Downloading","success":true,"artifact":{"uri":"s3://bucket/one"}}`)
+	pod.Status.ContainerStatuses = term("runner", `{"version":1,"operation":"verify","stage":"Checking","success":true,"summary":{"total":0}}`)
+	c := verificationFixture(t, job, pod)
+	task := run.Task{Operation: "verify"}
+	check := func(want bool) {
+		t.Helper()
+		got, err := c.job(context.Background(), v, "job", task, api.VerificationOptions{}, time.Minute)
+		if err != nil || got == nil || got.Success != want || !want && got.Reason != "ResultMissing" {
+			t.Fatal(got, err)
+		}
+	}
+	check(true)
+	task.Checks = []api.Check{{Name: "required"}}
+	check(false)
+	task.Checks = nil
+	another := pod.DeepCopy()
+	another.Name = "replacement"
+	another.UID = "replacement"
+	c = verificationFixture(t, job, pod, another)
+	check(false)
+}
+
+func TestVerificationStatusIncludesStageTimings(t *testing.T) {
+	ctx := t.Context()
+	p := fixturePolicy()
+	p.Status.ObservedGeneration = 1
+	b, _ := fixtureCopy("b", 1)
+	v := &api.Verification{ObjectMeta: metadata("v"), Spec: api.VerificationSpec{BackupRef: "b"}}
+	job := &batch.Job{ObjectMeta: metadata("verify-v-1"), Status: batch.JobStatus{Succeeded: 1, Conditions: []batch.JobCondition{{Type: batch.JobComplete, Status: core.ConditionTrue}}}}
+	job.OwnerReferences = []m.OwnerReference{{UID: v.UID, Controller: ptr.To(true)}}
+	pod := &core.Pod{ObjectMeta: metadata("pod")}
+	pod.OwnerReferences = []m.OwnerReference{{UID: job.UID, Controller: ptr.To(true)}}
+	pod.Labels = map[string]string{"batch.kubernetes.io/job-name": job.Name}
+	term := func(name, data string) []core.ContainerStatus {
+		return []core.ContainerStatus{{Name: name, State: core.ContainerState{Terminated: &core.ContainerStateTerminated{Message: data}}}}
+	}
+	pod.Status.InitContainerStatuses = term("fetch", `{"version":1,"operation":"verify","stage":"Downloading","success":true,"downloadDuration":"2s","artifact":{"uri":"s3://bucket/p/b/backup.dump"}}`)
+	pod.Status.ContainerStatuses = term("runner", `{"version":1,"operation":"verify","stage":"Checking","success":true,"summary":{"total":0},"restoreDuration":"3s","checksDuration":"4ms","truncated":true}`)
+	c := verificationFixture(t, p, b, v, job, pod)
+	var plan plan
+	if err := c.resolve(ctx, v, &plan); err != nil {
+		t.Fatal(err)
+	}
+	plan.Task.ReadOnly = true
+	data, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm := &core.ConfigMap{ObjectMeta: metadata("plan-v"), Data: map[string]string{"plan": string(data)}}
+	cm.OwnerReferences = job.OwnerReferences
+	if err := c.Create(ctx, cm); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, client.ObjectKeyFromObject(v), v); err != nil {
+		t.Fatal(err)
+	}
+	v.Status.Phase = "Running"
+	if _, err := c.operation(ctx, v, &v.Status.OperationStatus); err != nil {
+		t.Fatal(err)
+	}
+	if s := v.Status; s.Phase != "Succeeded" || s.DownloadDuration != "2s" || s.RestoreDuration != "3s" || s.ChecksDuration != "4ms" || !s.Truncated {
+		t.Fatal(s)
+	}
+}

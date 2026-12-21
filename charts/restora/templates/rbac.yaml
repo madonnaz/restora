@@ -1,0 +1,98 @@
+{{- $name := include "restora.name" . -}}
+{{- $releaseNS := .Release.Namespace -}}
+{{- $runnerSA := include "restora.sa" . -}}
+{{- $cluster := eq .Values.watch.mode "Cluster" -}}
+{{- $namespaces := splitList "," (include "restora.namespaces" .) -}}
+{{- $prefix := "" -}}
+{{- $role := $name -}}
+{{- if $cluster -}}
+  {{- $namespaces = list $releaseNS -}}
+  {{- $prefix = "Cluster" -}}
+  {{- $role = printf "%s-%s" $releaseNS $name -}}
+{{- end -}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-leader
+  namespace: {{ $releaseNS }}
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "create", "update", "patch"]
+  - apiGroups: ["", "events.k8s.io"]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-leader
+  namespace: {{ $releaseNS }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-leader
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ $releaseNS }}
+{{ range $ns := $namespaces }}
+{{ if $.Values.runnerServiceAccount.create }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $runnerSA }}
+  namespace: {{ $ns }}
+automountServiceAccountToken: false
+{{ end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: {{ $prefix }}Role
+metadata:
+  name: {{ $role }}
+  {{- if not $cluster }}
+  namespace: {{ $ns }}
+  {{- end }}
+rules:
+  - apiGroups: ["restora.sh"]
+    resources: ["backupstorages", "backuppolicies", "backups", "verifications", "restores"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["restora.sh"]
+    resources: ["backups", "verifications"]
+    verbs: ["create", "delete"]
+  - apiGroups: ["restora.sh"]
+    resources: ["restores"]
+    verbs: ["delete"]
+  - apiGroups: ["restora.sh"]
+    resources: ["backupstorages/status", "backuppolicies/status", "backups/status", "verifications/status", "restores/status"]
+    verbs: ["get", "patch", "update"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch", "delete"]
+  - apiGroups: ["", "events.k8s.io"]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: {{ $prefix }}RoleBinding
+metadata:
+  name: {{ $role }}
+  {{- if not $cluster }}
+  namespace: {{ $ns }}
+  {{- end }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: {{ $prefix }}Role
+  name: {{ $role }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ $releaseNS }}
+{{ end }}

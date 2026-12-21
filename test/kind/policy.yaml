@@ -1,0 +1,37 @@
+apiVersion: restora.sh/v1alpha1
+kind: BackupStorage
+metadata:
+  name: test-storage
+spec:
+  s3:
+    region: us-east-1
+    bucket: backups
+    endpoint: https://minio:9000
+    forcePathStyle: true
+    auth:
+      secretRef: {name: s3}
+      ssl:
+        caSecretRef: {name: minio-tls, key: public.crt}
+---
+apiVersion: restora.sh/v1alpha1
+kind: BackupPolicy
+metadata:
+  name: smoke
+spec:
+  source:
+    postgres:
+      options:
+        excludeTableData: ["public.transient_*"]
+      auth:
+        urlSecretRef: {name: db}
+  storage:
+    ref: test-storage
+  backup:
+    runOnCreate: true
+  verification:
+    enabled: true
+    checks:
+    - name: orders
+      rowCount: {table: public.orders, min: 1000}
+    - name: excluded-rows
+      rowCount: {table: public.transient_cache, max: 0}

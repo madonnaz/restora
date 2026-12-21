@@ -1,0 +1,20 @@
+apiVersion: restora.sh/v1alpha1
+kind: BackupPolicy
+metadata:
+  name: simple
+  namespace: backups
+spec:
+  source:
+    postgres:
+      auth:
+        urlSecretRef: {name: simple-db}
+  storage:
+    s3:
+      bucket: replace-with-your-bucket
+      region: eu-central-1
+      auth:
+        secretRef: {name: s3-credentials}
+  backup:
+    schedule: "0 2 * * *"
+  verification:
+    enabled: true

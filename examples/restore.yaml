@@ -1,0 +1,13 @@
+apiVersion: restora.sh/v1alpha1
+kind: Restore
+metadata:
+  name: payments-recovery
+  namespace: backups
+spec:
+  policyRef: payments
+  selection: LatestVerified
+  target:
+    postgres:
+      auth:
+        urlSecretRef: {name: recovery-db}
+  timeout: 1h

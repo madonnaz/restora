@@ -36,4 +36,5 @@ for major in 16 17 18; do
 done
 scan percona percona
 bash images/percona-gate.sh
+bash images/postgres-gate.sh
 exit "$failed"

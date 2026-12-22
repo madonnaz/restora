@@ -3,9 +3,11 @@ package postgres
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/madonnaz/restora/pkg/checks"
@@ -187,5 +189,60 @@ func TestCompressionLimits(t *testing.T) {
 		if _, err := NormalizeDump(manifest.Dump{Compression: manifest.Compression{Algorithm: algorithm, Level: &level}}); err == nil {
 			t.Errorf("%s level %d accepted", algorithm, level)
 		}
+	}
+}
+
+func TestRestrictedDumpCompleteness(t *testing.T) {
+	const header = "--\n-- PostgreSQL database dump\n--\n\n\\restrict abc123\n"
+	const body = "SELECT 1;\n"
+	const footer = "\\unrestrict abc123\n\n"
+	read := func(src io.Reader) (string, error) {
+		r, err := restrictPlain(src)
+		if err != nil {
+			return "", err
+		}
+		data, err := io.ReadAll(r)
+		return string(data), err
+	}
+	for _, input := range []string{body, header + body + footer, strings.ReplaceAll(header+body+footer, "\n", "\r\n")} {
+		got, err := read(strings.NewReader(input))
+		if err != nil || !strings.HasPrefix(got, "\\restrict ") || !strings.Contains(got, "SELECT 1;") || strings.Contains(got, "abc123") {
+			t.Fatalf("valid dump: %q, %v", got, err)
+		}
+	}
+	for _, input := range []string{"", "  \n", header + body, header + body + "\\unrestrict other\n", header + strings.Repeat("x", 9000) + "\\unrestrict abc123\n"} {
+		if _, err := read(strings.NewReader(input)); err == nil {
+			t.Error("accepted incomplete dump")
+		}
+	}
+	for _, input := range []string{body, header + strings.Repeat(body, 100) + footer} {
+		if _, err := read(io.MultiReader(strings.NewReader(input), iotest.ErrReader(io.ErrUnexpectedEOF))); err == nil {
+			t.Error("ignored stream failure")
+		}
+	}
+}
+
+func TestInspectRejectsDifferentStartOffset(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "archive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err = f.WriteString("prefix"); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err = os.WriteFile(dir+"/pg_restore", []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{BinDir: dir}
+	if err = cfg.inspectArchive(t.Context(), f); err == nil {
+		t.Fatal("inspected only the suffix")
+	}
+	if _, err = f.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	if err = cfg.inspectArchive(t.Context(), f); err != nil {
+		t.Fatal(err)
 	}
 }

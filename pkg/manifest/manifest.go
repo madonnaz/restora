@@ -105,17 +105,38 @@ func (m Manifest) Validate() error {
 	if d.Scope != scope {
 		return errors.New("scope conflicts with filters")
 	}
-	switch d.Compression.Algorithm {
+	if len(d.Resolved.ExcludedSchemas) > 0 && len(d.IncludeSchemas)+len(d.ExcludeSchemas) == 0 ||
+		len(d.Resolved.ExcludedTables) > 0 && len(d.ExcludeTables) == 0 ||
+		len(d.Resolved.TablesWithoutData) > 0 && len(d.ExcludeTableData) == 0 {
+		return errors.New("resolved exclusions conflict with filters")
+	}
+	if err := d.Compression.Validate(); err != nil {
+		return err
+	}
+	if t, err := time.ParseDuration(d.LockWaitTimeout); err != nil || t < time.Millisecond {
+		return errors.New("invalid lock wait timeout")
+	}
+	return nil
+}
+
+// Validate checks the supported pg_dump compression levels after defaults are set.
+func (c Compression) Validate() error {
+	switch c.Algorithm {
 	case "zstd", "gzip", "lz4":
+		if c.Level != nil {
+			level := *c.Level
+			if c.Algorithm == "gzip" && (level < -1 || level == 0 || level > 9) ||
+				c.Algorithm == "lz4" && (level < 0 || level > 12) ||
+				c.Algorithm == "zstd" && (level < -131072 || level > 22) {
+				return errors.New("invalid compression level")
+			}
+		}
 	case "none":
-		if d.Compression.Level != nil {
+		if c.Level != nil {
 			return errors.New("compression disabled with level")
 		}
 	default:
 		return errors.New("unsupported compression")
-	}
-	if t, err := time.ParseDuration(d.LockWaitTimeout); err != nil || t <= 0 {
-		return errors.New("invalid lock wait timeout")
 	}
 	return nil
 }

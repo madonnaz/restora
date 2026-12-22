@@ -88,7 +88,11 @@ func (s *sandbox) Restore(ctx context.Context, src io.Reader, format engine.Form
 		err = s.config.restoreCustom(ctx, env, src)
 	case engine.PostgresPlain:
 		// The caller must enforce the sandbox's network, mount and process isolation.
-		err = run(s.config.command(ctx, env, "psql", "-X", "-q", "-w", "-v", "ON_ERROR_STOP=1", "-f", "-"), restrictPlain(src), nil, "RestoreFailed")
+		plain, e := restrictPlain(src)
+		if e != nil {
+			return e
+		}
+		err = run(s.config.command(ctx, env, "psql", "-X", "-q", "-w", "-v", "ON_ERROR_STOP=1", "-f", "-"), plain, nil, "RestoreFailed")
 	default:
 		return invalid
 	}
@@ -164,23 +168,28 @@ func (s *sandbox) Close(ctx context.Context) error {
 // writes its own restrict/unrestrict pair, so remove only the conventional
 // wrapper from the header and its matching footer. The new key is never
 // derived from input. Clients lacking restricted mode fail closed.
-func restrictPlain(src io.Reader) io.Reader {
+func restrictPlain(src io.Reader) (io.Reader, error) {
 	r := bufio.NewReaderSize(src, 8192)
-	key := rand.Text()
-	open := strings.NewReader("\\restrict " + key + "\n")
-	header := []byte("--\n-- PostgreSQL database dump\n--\n\n\\restrict ")
-	start, _ := r.Peek(len(header))
-	if !bytes.Equal(start, header) {
-		return io.MultiReader(open, r)
+	open := strings.NewReader("\\restrict " + rand.Text() + "\n")
+	// Peek can consume an underlying error, including a failed checksum.
+	head, err := r.Peek(512)
+	if (err == io.EOF && len(bytes.TrimSpace(head)) == 0) || (err != nil && err != io.EOF) {
+		return nil, failure("ArchiveInvalid")
 	}
-	head, _ := r.Peek(512)
-	end := bytes.IndexByte(head[len(header):], '\n')
-	if end <= 0 {
-		return io.MultiReader(open, r)
+	for _, nl := range []string{"\n", "\r\n"} {
+		header := "--" + nl + "-- PostgreSQL database dump" + nl + "--" + nl + nl + "\\restrict "
+		if !bytes.HasPrefix(head, []byte(header)) {
+			continue
+		}
+		end := bytes.IndexByte(head[len(header):], '\n')
+		if end <= 0 {
+			return nil, failure("ArchiveInvalid")
+		}
+		original := string(head[len(header) : len(header)+end])
+		_, _ = r.Discard(len(header) + end + 1)
+		return io.MultiReader(open, &plainBody{r: r, footer: "\\unrestrict " + original + "\n"}), nil
 	}
-	original := string(head[len(header) : len(header)+end])
-	_, _ = r.Discard(len(header) + end + 1)
-	return io.MultiReader(open, &plainBody{r: r, footer: "\\unrestrict " + original + "\n"})
+	return io.MultiReader(open, r), nil
 }
 
 type plainBody struct {
@@ -195,14 +204,24 @@ func (b *plainBody) Read(p []byte) (int, error) {
 	for len(b.buffered) == 0 && b.err == nil {
 		line, err := b.r.ReadSlice('\n')
 		if !b.continuation && string(line) == b.footer {
-			// Only ignore a final pg_dump wrapper, never COPY data.
-			tail, _ := b.r.Peek(2)
-			if len(tail) == 0 || len(tail) == 1 && tail[0] == '\n' {
-				continue
+			// A wrapped dump is complete only with the matching final footer.
+			// Never strip a matching line from the middle of COPY data.
+			// Peek can invalidate the slice returned by ReadSlice.
+			line = []byte(b.footer)
+			tail, e := b.r.Peek(3)
+			if e != nil && e != io.EOF {
+				return 0, e
+			}
+			if e == io.EOF && (len(tail) == 0 || string(tail) == "\n" || string(tail) == "\r\n") {
+				b.err = io.EOF
+				break
 			}
 		}
 		b.continuation = err == bufio.ErrBufferFull
 		b.buffered = line
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
 		if !b.continuation {
 			b.err = err
 		}

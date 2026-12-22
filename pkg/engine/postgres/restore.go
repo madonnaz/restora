@@ -48,6 +48,10 @@ func envDB(env []string) string {
 }
 
 func (c Config) inspectArchive(ctx context.Context, f *os.File) error {
+	// Inspect precisely the bytes that will be restored after the rewind.
+	if offset, err := f.Seek(0, io.SeekCurrent); err != nil || offset != 0 {
+		return failure("ArchiveInvalid")
+	}
 	cmd := c.command(ctx, nil, "pg_restore", "--list")
 	cmd.Stdin = f
 	out, err := cmd.StdoutPipe()

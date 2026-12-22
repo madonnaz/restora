@@ -28,24 +28,11 @@ func NormalizeDump(d manifest.Dump) (manifest.Dump, error) {
 	if comp.Algorithm == "" {
 		comp.Algorithm = "zstd"
 	}
-	if comp.Level != nil {
-		level := *comp.Level
-		if comp.Algorithm == "gzip" && (level < -1 || level == 0 || level > 9) || comp.Algorithm == "lz4" && (level < 0 || level > 12) || comp.Algorithm == "zstd" && (level < -131072 || level > 22) {
-			return d, invalid
-		}
+	if comp.Algorithm == "zstd" && comp.Level == nil {
+		n := 3
+		comp.Level = &n
 	}
-	switch comp.Algorithm {
-	case "zstd":
-		if comp.Level == nil {
-			n := 3
-			comp.Level = &n
-		}
-	case "gzip", "lz4":
-	case "none":
-		if comp.Level != nil {
-			return d, invalid
-		}
-	default:
+	if err := comp.Validate(); err != nil {
 		return d, invalid
 	}
 	return d, nil

@@ -1,0 +1,12 @@
+{{- if .Values.monitoring.dashboard.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "restora.name" . }}-grafana
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- toYaml (merge (include "restora.labels" . | fromYaml) .Values.monitoring.dashboard.labels) | nindent 4 }}
+data:
+  restora.json: |
+    {{- .Files.Get "dashboards/restora.json" | nindent 4 }}
+{{- end }}

@@ -50,3 +50,7 @@ percona-image: linux-binaries
 
 e2e-percona: percona-image
 	bash test/percona/run.sh
+
+.PHONY: test-monitoring
+test-monitoring:
+	bash test/monitoring/run.sh

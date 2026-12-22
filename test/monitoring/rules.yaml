@@ -1,0 +1,83 @@
+rule_files:
+  - restora.yaml
+evaluation_interval: 1m
+tests:
+  - name: Monitor a managed policy, ignore suspended and disabled policies
+    interval: 1m
+    input_series:
+      - series: 'up{restora_instance="system/demo"}'
+        values: '1x8'
+      - series: 'restora_verification_enabled{restora_instance="system/demo",policy_namespace="orders",policy="live"}'
+        values: '1x8'
+      - series: 'restora_last_verified_backup_timestamp_seconds{restora_instance="system/demo",policy_namespace="orders",policy="live"}'
+        values: '0x8'
+      - series: 'restora_verified_restore_duration_seconds{restora_instance="system/demo",policy_namespace="orders",policy="live"}'
+        values: '91x8'
+      - series: 'restora_policy_problem{restora_instance="system/demo",policy_namespace="orders",policy="live",condition="VerificationHealthy"}'
+        values: '1 1 1 0 0 0 0 0 0'
+      - series: 'restora_policy_suspended{restora_instance="system/demo",policy_namespace="orders",policy="live"}'
+        values: '0 0 0 0 0 0 1 1 1'
+      - series: 'restora_verification_enabled{restora_instance="system/demo",policy_namespace="orders",policy="disabled"}'
+        values: '0x8'
+      - series: 'restora_verified_backup_available{restora_instance="system/demo",policy_namespace="orders",policy="disabled"}'
+        values: '0x8'
+      - series: 'restora_policy_problem{restora_instance="system/other",policy_namespace="orders",policy="live",condition="VerificationHealthy"}'
+        values: '1x8'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: RestoraVerificationFailed
+        exp_alerts:
+          - exp_labels: {namespace: system, restora_instance: system/demo, policy_namespace: orders, policy: live, severity: critical, condition: VerificationHealthy}
+            exp_annotations: {summary: Backup verification failed for orders/live}
+      - eval_time: 5m
+        alertname: RestoraVerificationFailed
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: RestoraRPOExceeded
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: RestoraRPOExceeded
+        exp_alerts:
+          - exp_labels: {namespace: system, restora_instance: system/demo, policy_namespace: orders, policy: live, severity: warning}
+            exp_annotations: {summary: Verified snapshot age exceeded 120s for orders/live}
+      - eval_time: 5m
+        alertname: RestoraRTOExceeded
+        exp_alerts:
+          - exp_labels: {namespace: system, restora_instance: system/demo, policy_namespace: orders, policy: live, severity: warning}
+            exp_annotations: {summary: Test restore duration exceeded 90s for orders/live}
+      - eval_time: 8m
+        alertname: RestoraRTOExceeded
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: RestoraRPOExceeded
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: RestoraNoVerifiedBackup
+        exp_alerts: []
+  - name: A failed backup can coexist with a previous good snapshot
+    interval: 1m
+    input_series:
+      - series: 'up{restora_instance="system/demo"}'
+        values: '1x5'
+      - series: 'restora_policy_problem{restora_instance="system/demo",policy_namespace="orders",policy="live",condition="BackupHealthy"}'
+        values: '1x5'
+      - series: 'restora_verified_backup_available{restora_instance="system/demo",policy_namespace="orders",policy="live"}'
+        values: '1x5'
+      - series: 'restora_verified_backup_available{restora_instance="system/demo",policy_namespace="orders",policy="empty"}'
+        values: '0x5'
+      - series: 'restora_verification_enabled{restora_instance="system/demo",policy_namespace="orders",policy="empty"}'
+        values: '1x5'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: RestoraBackupFailed
+        exp_alerts:
+          - exp_labels: {namespace: system, restora_instance: system/demo, policy_namespace: orders, policy: live, severity: critical, condition: BackupHealthy}
+            exp_annotations: {summary: The last completed backup failed for orders/live}
+      - eval_time: 2m
+        alertname: RestoraNoVerifiedBackup
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: RestoraNoVerifiedBackup
+        exp_alerts:
+          - exp_labels: {namespace: system, restora_instance: system/demo, policy_namespace: orders, policy: empty, severity: critical}
+            exp_annotations: {summary: No eligible verified backup for orders/empty}

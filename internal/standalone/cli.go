@@ -329,7 +329,7 @@ func (o options) backup(ctx context.Context, s *s3.Store) error {
 	return o.printEntries(s, []s3.Entry{e})
 }
 
-func (o options) download(ctx context.Context, s *s3.Store, e s3.Entry) error {
+func (o options) download(ctx context.Context, s *s3.Store, e s3.Entry) (err error) {
 	target := os.Getenv(o.targetEnv)
 	if o.command == "restore" && !o.yes {
 		u, err := url.Parse(target)
@@ -342,6 +342,14 @@ func (o options) download(ctx context.Context, s *s3.Store, e s3.Entry) error {
 			return errDeclined
 		}
 	}
+	// Keep the manifest identity intact for a failure receipt, including
+	// when downloading fails before a digest can be computed.
+	pending := o.command == "verify" && e.Key != ""
+	defer func() {
+		if pending && err != nil {
+			recordInterrupted(ctx, s, e, "Downloading", err)
+		}
+	}()
 	dir, err := os.MkdirTemp("", "restora-")
 	if err != nil {
 		return err
@@ -352,13 +360,15 @@ func (o options) download(ctx context.Context, s *s3.Store, e s3.Entry) error {
 		return err
 	}
 	defer f.Close()
-	if e.Object.SHA256, err = s.DownloadExternal(ctx, e.Object, o.format, f); err != nil {
-		if o.command == "verify" {
-			recordInterrupted(ctx, s, e, "Downloading", err)
-		}
+	sum, err := s.DownloadExternal(ctx, e.Object, o.format, f)
+	if err != nil {
 		return err
 	}
 	if o.command == "verify" {
+		pending = false
+		if e.Key == "" {
+			e.Object.SHA256 = sum
+		}
 		return o.verify(ctx, s, e, f)
 	}
 	if _, err = f.Seek(0, 0); err != nil {

@@ -135,6 +135,7 @@ func describe(obj client.Object) row {
 	switch x := obj.(type) {
 	case *api.Backup:
 		r.Kind = "Backup"
+		r.Phase = x.Status.Phase
 		if x.Status.Artifact != nil {
 			r.Scope = x.Status.Artifact.Scope
 		}
@@ -145,7 +146,6 @@ func describe(obj client.Object) row {
 			r.Phase = x.Status.Stage
 			r.Verified = ""
 		}
-		r.Phase = x.Status.Phase
 	case *api.Verification:
 		r.Kind = "Verification"
 		r.Scope = x.Status.Scope

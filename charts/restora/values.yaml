@@ -76,3 +76,28 @@ security:
   allowedSecrets: []
   allowedEndpoints: []
   allowedRoleARNs: []
+
+# Requires Prometheus Operator. Set labels to match your discovery selectors.
+monitoring:
+  enabled: false
+  labels: {}
+  interval: 30s
+  rules:
+    enabled: true
+    hold: 5m
+    missingAfter: 26h
+    # Zero disables each global objective. External uploads have no snapshot RPO.
+    rpoSeconds: 0
+    rtoSeconds: 0
+  dashboard:
+    enabled: false
+    labels: {grafana_dashboard: "1"}
+  # AlertmanagerConfig reads Secrets in the Helm release namespace.
+  notifications:
+    enabled: false
+    groupWait: 30s
+    groupInterval: 5m
+    repeatInterval: 4h
+    slack: {}
+    telegram: {}
+    webhook: {}

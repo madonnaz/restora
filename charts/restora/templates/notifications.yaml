@@ -1,0 +1,52 @@
+{{- $m := .Values.monitoring -}}
+{{- $n := $m.notifications -}}
+{{- if $n.enabled }}
+{{- if not (or $n.slack $n.telegram $n.webhook) }}{{ fail "notifications need a slack, telegram or webhook receiver" }}{{ end }}
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: {{ include "restora.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- toYaml (merge (include "restora.labels" . | fromYaml) $m.labels) | nindent 4 }}
+spec:
+  route:
+    receiver: restora
+    groupBy: [alertname, restora_instance, policy_namespace, policy]
+    groupWait: {{ $n.groupWait | quote }}
+    groupInterval: {{ $n.groupInterval | quote }}
+    repeatInterval: {{ $n.repeatInterval | quote }}
+    matchers:
+      - {name: restora_instance, value: {{ printf "%s/%s" .Release.Namespace .Release.Name | quote }}, matchType: "="}
+  receivers:
+    - name: restora
+{{- with $n.slack }}
+      slackConfigs:
+        - apiURL:
+            name: {{ required "slack.secretName is required" .secretName | quote }}
+            key: {{ default "url" .secretKey | quote }}
+          {{- with .channel }}
+          channel: {{ . | quote }}
+          {{- end }}
+          sendResolved: true
+          text: '{{ "{{ range .Alerts }}{{ .Annotations.summary }}{{ end }}" }}'
+{{- end }}
+{{- with $n.telegram }}
+{{- $chat := required "telegram.chatID is required" .chatID | toString }}
+{{- if not (regexMatch "^-?[1-9][0-9]*$" $chat) }}{{ fail "telegram.chatID must be a nonzero integer (quote large IDs)" }}{{ end }}
+      telegramConfigs:
+        - botToken:
+            name: {{ required "telegram.secretName is required" .secretName | quote }}
+            key: {{ default "token" .secretKey | quote }}
+          chatID: {{ $chat }}
+          sendResolved: true
+          message: '{{ "{{ .Status }}: {{ range .Alerts }}{{ .Annotations.summary }}{{ end }}" }}'
+{{- end }}
+{{- with $n.webhook }}
+      webhookConfigs:
+        - urlSecret:
+            name: {{ required "webhook.secretName is required" .secretName | quote }}
+            key: {{ default "url" .secretKey | quote }}
+          sendResolved: true
+{{- end }}
+{{- end }}

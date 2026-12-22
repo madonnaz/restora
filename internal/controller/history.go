@@ -44,6 +44,31 @@ func (c *Controller) history(ctx context.Context, p *api.BackupPolicy, bs []api.
 		}
 		add("backup", b, b.Status.OperationStatus, b.Status.Stage != "Pruned" && (b.Status.Phase == "Succeeded" || b.Status.Artifact != nil))
 	}
+	// A failed recheck invalidates earlier successes for the same external
+	// object. The success and failure history limits are independent, so
+	// keep that failure until the older successful evidence is gone.
+	type artifactKey struct{ uri, version string }
+	latest := map[artifactKey]*api.Verification{}
+	passed := map[artifactKey]bool{}
+	for i := range vs {
+		v := &vs[i]
+		s := v.Status
+		if s.PolicyUID != string(p.UID) || s.BackupUID != "" || !done(s.Phase) || s.Artifact == nil {
+			continue
+		}
+		key := artifactKey{s.Artifact.URI, s.Artifact.VersionID}
+		if s.Phase == "Succeeded" {
+			passed[key] = true
+		}
+		if prev := latest[key]; prev == nil || newerResult(s.OperationStatus, prev.Status.OperationStatus, v.ObjectMeta, prev.ObjectMeta) {
+			latest[key] = v
+		}
+	}
+	for key := range passed {
+		if v := latest[key]; v.Status.Phase != "Succeeded" {
+			refs[v.Name] = true
+		}
+	}
 	for i := range vs {
 		v := &vs[i]
 		add("verify", v, v.Status.OperationStatus, refs[v.Name])

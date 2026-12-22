@@ -1,0 +1,100 @@
+{{- $m := .Values.monitoring -}}
+{{- $n := $m.notifications -}}
+{{- $name := include "restora.name" . -}}
+{{- $instance := printf "%s/%s" .Release.Namespace .Release.Name -}}
+{{- if and $n.enabled (not (and $m.enabled $m.rules.enabled)) }}
+{{- fail "notifications require monitoring.enabled and monitoring.rules.enabled" }}
+{{- end }}
+{{- if $m.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- toYaml (merge (include "restora.labels" . | fromYaml) $m.labels) | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "restora.labels" . | nindent 6 }}
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: {{ $m.interval | quote }}
+      honorLabels: false
+      relabelings:
+        - targetLabel: restora_instance
+          replacement: {{ $instance | quote }}
+      # Prometheus keeps the target namespace and renames the policy label.
+      metricRelabelings:
+        - sourceLabels: [exported_namespace]
+          regex: "(.+)"
+          targetLabel: policy_namespace
+{{- if $m.rules.enabled }}
+{{- $r := $m.rules }}
+{{- range $v := list $r.rpoSeconds $r.rtoSeconds }}
+{{- if not (regexMatch "^[0-9]+$" (toString $v)) }}{{ fail "RPO and RTO must be non-negative integer seconds" }}{{ end }}
+{{- end }}
+{{- $match := printf "restora_instance=%q" $instance }}
+{{- $active := printf "unless on (restora_instance, policy_namespace, policy) (restora_policy_suspended{%s} == 1)" $match }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- toYaml (merge (include "restora.labels" . | fromYaml) $m.labels) | nindent 4 }}
+spec:
+  groups:
+    - name: {{ $name }}.health
+      rules:
+        - alert: RestoraOperatorDown
+          expr: max(up{ {{ $match }} }) == 0 or absent(up{ {{ $match }} })
+          for: {{ $r.hold | quote }}
+          labels: {severity: critical, namespace: {{ .Release.Namespace | quote }}, restora_instance: {{ $instance | quote }}}
+          annotations:
+            summary: "No Restora operator in {{ $instance }} can be scraped"
+{{- $items := list
+ (list "BackupFailed" "BackupHealthy" "critical" "The last completed backup failed")
+ (list "VerificationFailed" "VerificationHealthy" "critical" "Backup verification failed")
+ (list "StorageUnavailable" "StorageReady" "critical" "Backup storage is unavailable")
+ (list "ExternalBackupStale" "BackupFresh" "warning" "The external upload exceeds maxAge")
+ (list "RetentionFailed" "RetentionHealthy" "warning" "Backup retention failed")
+ (list "CheckWarnings" "WarningsPresent" "warning" "Verification reported warnings") }}
+{{- range $item := $items }}
+        - alert: Restora{{ index $item 0 }}
+          expr: >-
+            (restora_policy_problem{ {{ $match }}, condition="{{ index $item 1 }}" } == 1)
+            {{ $active }}
+          for: {{ $r.hold | quote }}
+          labels: {severity: {{ index $item 2 }}, namespace: {{ $.Release.Namespace | quote }}}
+          annotations:
+            summary: '{{ index $item 3 }} for {{ "{{ $labels.policy_namespace }}/{{ $labels.policy }}" }}'
+{{- end }}
+        - alert: RestoraNoVerifiedBackup
+          expr: >-
+            (restora_verified_backup_available{ {{ $match }} } == 0)
+            and on (restora_instance, policy_namespace, policy) (restora_verification_enabled{ {{ $match }} } == 1)
+            {{ $active }}
+          for: {{ $r.missingAfter | quote }}
+          labels: {severity: critical, namespace: {{ .Release.Namespace | quote }}}
+          annotations:
+            summary: 'No eligible verified backup for {{ "{{ $labels.policy_namespace }}/{{ $labels.policy }}" }}'
+{{- range $obj := list
+  (list "RPO" $r.rpoSeconds "time() - restora_last_verified_backup_timestamp_seconds" "Verified snapshot age")
+  (list "RTO" $r.rtoSeconds "restora_verified_restore_duration_seconds" "Test restore duration") }}
+{{- if gt (int64 (index $obj 1)) 0 }}
+        - alert: Restora{{ index $obj 0 }}Exceeded
+          expr: >-
+            ({{ index $obj 2 }}{ {{ $match }} } > {{ index $obj 1 }})
+            and on (restora_instance, policy_namespace, policy) (restora_verification_enabled{ {{ $match }} } == 1)
+            {{ $active }}
+          for: {{ $r.hold | quote }}
+          labels: {severity: warning, namespace: {{ $.Release.Namespace | quote }}}
+          annotations:
+            summary: '{{ index $obj 3 }} exceeded {{ index $obj 1 }}s for {{ "{{ $labels.policy_namespace }}/{{ $labels.policy }}" }}'
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

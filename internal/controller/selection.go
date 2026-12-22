@@ -61,8 +61,7 @@ func matchesVerification(b *api.Backup, v *api.Verification) bool {
 	if v == nil || v.Status.Phase != "Succeeded" || v.Status.BackupUID != string(b.UID) || v.Status.PolicyUID != b.Status.PolicyUID {
 		return false
 	}
-	a, r := b.Status.Artifact, v.Status.Artifact
-	return a != nil && r != nil && a.URI != "" && a.URI == r.URI && a.VersionID == r.VersionID && a.Checksum != nil && r.Checksum != nil && a.Checksum.Value != "" && *a.Checksum == *r.Checksum
+	return b.Status.Artifact.MatchesManagedCopy(v.Status.Artifact)
 }
 
 // Input is sorted by completion, newest first. Only the latest result per

@@ -37,6 +37,10 @@ bin/restora verify --from s3://example-bucket/payments/backup.sql.gz \
 
 For scheduled checks, adapt the [existing backup policy](examples/existing-postgres.yaml). Its checksum setting requires a matching sidecar. Use the [read-only storage example](examples/storage-readonly.yaml) in the same namespace. The example uses a wildcard, so grant permission to list the prefix as well as read the matching objects. Verification is opt-in. The external source never participates in Restora deletion.
 
+## Monitoring and notifications
+
+The community operator exposes Prometheus metrics. Enable `monitoring.enabled` in Helm for a ServiceMonitor and alert rules. A Grafana dashboard and Alertmanager delivery to Slack, Telegram or a webhook are optional. See the [monitoring guide](charts/restora/MONITORING.md) and [example values](charts/restora/monitoring-values.yaml).
+
 ## CLI downloads
 
 Download the `restora-cli-<commit>` artifact from a [workflow run](https://github.com/madonnaz/restora/actions/workflows/ci.yml). It contains Linux, macOS (Darwin) and Windows archives for AMD64 and ARM64. Extract the artifact and run `sha256sum --check SHA256SUMS` or `shasum -a 256 -c SHA256SUMS` in the archive directory. Extract the archive for your platform and run `restora version`. Artifacts expire after 14 days.
@@ -53,7 +57,9 @@ Pull requests and pushes to `main` run the Go tests, race detector, generated fi
 | `ghcr.io/madonnaz/restora-runner-postgres` | `18-main` | `18-0.1.0` |
 | `ghcr.io/madonnaz/restora-runner-percona` | `8.0.36-main` | `8.0.36-0.1.0` |
 
-Before publication, Trivy scans both architectures of all five images. Percona also runs recovery tests on native AMD64 and ARM64 hosts. Its release requires reports covering Oracle Linux packages and the Go runner on both architectures with zero HIGH or CRITICAL findings, including findings without a fix. The workflow retains JSON reports for HIGH and CRITICAL findings for 14 days. A failed scan or a CRITICAL finding with a known fix blocks publication of all images and the chart.
+PostgreSQL runners use Alpine 3.24 packages for the server, clients and contrib extensions. The sandbox uses the C locale. Test databases with locale-specific collations or external extensions for compatibility before adoption.
+
+CI tests PostgreSQL 16, 17, 18 and Percona recovery on native AMD64 and ARM64 hosts. Before publication, Trivy scans both architectures of all five images. Every database runner must have complete OS and Go reports with zero HIGH or CRITICAL findings, including findings without a fix. PostgreSQL reports must include the matching server and client packages. A failed gate blocks all images and the chart. The operator also blocks publication on fixable CRITICAL findings. CI retains JSON reports for 14 days.
 
 For a specific build, copy the tags from the [workflow summary](https://github.com/madonnaz/restora/actions/workflows/ci.yml). The operator uses `sha-<full-commit>` and the runners use `<version>-sha-<full-commit>`, where the version is the PostgreSQL major or `8.0.36` for Percona. Use matching revisions for the operator and runners.
 

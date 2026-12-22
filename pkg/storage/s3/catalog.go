@@ -138,7 +138,7 @@ func (s *Store) WriteReport(ctx context.Context, e Entry, uid string, result rep
 // fail selection rather than silently promoting a superseded successful check.
 func (s *Store) reports(ctx context.Context, e Entry, visit func(Object, *Verification)) error {
 	prefix := path.Join(path.Dir(e.Key), "verifications") + "/"
-	return s.walk(ctx, prefix, func(obj Object) error {
+	err := s.walk(ctx, prefix, func(obj Object) error {
 		file := strings.TrimPrefix(obj.Key, prefix)
 		if !segment(file) || !strings.HasSuffix(file, ".json") {
 			return nil
@@ -164,6 +164,12 @@ func (s *Store) reports(ctx context.Context, e Entry, visit func(Object, *Verifi
 		visit(ref, &v)
 		return nil
 	})
+	// List may skip an orphaned manifest when the dump is gone. A disappearing
+	// receipt is different: we cannot safely determine the last attempt.
+	if errors.Is(err, ErrNotFound) {
+		return ErrChanged
+	}
+	return err
 }
 
 func (s *Store) entry(ctx context.Context, key string, m manifest.Manifest, receipts bool) (Entry, error) {

@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,7 +39,7 @@ func fixtureCopy(name string, sec int64) (*api.Backup, *api.Verification) {
 	ts := m.NewTime(time.Unix(sec, 0))
 	status := api.OperationStatus{Phase: "Succeeded", PolicyUID: "p", StartedAt: &ts, CompletedAt: &ts}
 	path := "s3://bucket/p/" + name + "/"
-	a := &api.Artifact{URI: path + "backup.dump", ManifestURI: path + "manifest.json", VersionID: "v1", Checksum: &api.Hash{Algorithm: "sha256", Value: "abc"}}
+	a := &api.Artifact{URI: path + "backup.dump", ManifestURI: path + "manifest.json", VersionID: "v1", Format: "pg_dump_custom", SizeBytes: 123, Checksum: &api.Hash{Algorithm: "sha256", Value: strings.Repeat("a", 64)}}
 	b := &api.Backup{ObjectMeta: metadata(name), Spec: api.BackupSpec{PolicyRef: "p"}, Status: api.BackupStatus{OperationStatus: status, Artifact: a, Engine: &api.SourceInfo{MajorVersion: "17"}, Verification: &api.BackupVerification{Phase: "Succeeded", Ref: "check-" + name}}}
 	status.BackupUID = name
 	v := &api.Verification{ObjectMeta: metadata("check-" + name), Status: api.VerificationStatus{OperationStatus: status, Artifact: a.DeepCopy()}}
@@ -61,6 +62,8 @@ func TestLatestVerifiedRechecksEvidence(t *testing.T) {
 	}
 	for _, change := range []func(*api.Verification){
 		func(v *api.Verification) { v.Status.Artifact.VersionID = "v2" },
+		func(v *api.Verification) { v.Status.Artifact.SizeBytes++ },
+		func(v *api.Verification) { v.Status.Artifact.Format = "pg_dump_plain" },
 		func(v *api.Verification) { v.Status.Artifact.Checksum.Value = "changed" },
 		func(v *api.Verification) { v.Status.PolicyUID = "foreign" },
 		func(v *api.Verification) { v.Status.BackupUID = "other" },
@@ -262,5 +265,124 @@ func TestVerificationStatusIncludesStageTimings(t *testing.T) {
 	}
 	if s := v.Status; s.Phase != "Succeeded" || s.DownloadDuration != "2s" || s.RestoreDuration != "3s" || s.ChecksDuration != "4ms" || !s.Truncated {
 		t.Fatal(s)
+	}
+}
+
+func TestExplicitRestoreUsesLatestEvidence(t *testing.T) {
+	b, pass := fixtureCopy("copy", 1)
+	fail := pass.DeepCopy()
+	fail.ObjectMeta = metadata("recheck")
+	fail.Status.Phase = "Failed"
+	stamp := m.NewTime(time.Unix(2, 0))
+	fail.Status.CompletedAt = &stamp
+	for _, tc := range []struct {
+		name     string
+		evidence []client.Object
+		want     string
+	}{
+		{"missing", nil, ""},
+		{"verified", []client.Object{pass}, "True"},
+		{"invalidated", []client.Object{pass, fail}, "False"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &api.Restore{ObjectMeta: metadata("restore"), Spec: api.RestoreSpec{BackupRef: "copy"}}
+			c := verificationFixture(t, append([]client.Object{fixturePolicy(), b, r}, tc.evidence...)...)
+			if _, err := c.operation(t.Context(), r, &r.Status.OperationStatus); err != nil {
+				t.Fatal(err)
+			}
+			if s := r.Status.ResolvedBackup; s == nil || s.Verification != tc.want {
+				t.Fatalf("resolved backup: %+v", s)
+			}
+			if (metaReason(r.Status.CommonStatus, "WarningsPresent") == "UnverifiedBackup") != (tc.want != "True") {
+				t.Fatal(r.Status.Conditions)
+			}
+		})
+	}
+}
+
+func TestExternalHistoryDoesNotResurrectInvalidatedArtifact(t *testing.T) {
+	p := fixturePolicy()
+	_, pass := fixtureCopy("external", 1)
+	pass.Status.BackupUID = ""
+	pass.Status.LastModified = pass.Status.StartedAt
+	fail := pass.DeepCopy()
+	fail.ObjectMeta = metadata("recheck")
+	fail.Status.Phase = "Failed"
+	stamp := m.NewTime(time.Unix(2, 0))
+	fail.Status.CompletedAt = &stamp
+	other := fail.DeepCopy()
+	other.ObjectMeta = metadata("newest-failure")
+	other.Status.Artifact.URI = "s3://bucket/other"
+	later := m.NewTime(time.Unix(3, 0))
+	other.Status.CompletedAt = &later
+	c := verificationFixture(t, p, pass, fail, other)
+	c.Config.History.FailedLimit = 1
+	ctx := t.Context()
+	var checks api.VerificationList
+	if err := c.List(ctx, &checks); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.history(ctx, p, nil, checks.Items); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, client.ObjectKeyFromObject(fail), &api.Verification{}); err != nil {
+		t.Fatalf("lost invalidation: %v", err)
+	}
+	if err := c.Delete(ctx, pass); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.List(ctx, &checks); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.history(ctx, p, nil, checks.Items); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.List(ctx, &checks); err != nil || len(checks.Items) != 1 || checks.Items[0].Name != other.Name {
+		t.Fatal(err, checks.Items)
+	}
+}
+
+func TestRetryDelayCannotExtendDeadline(t *testing.T) {
+	p := fixturePolicy()
+	v := &api.Verification{ObjectMeta: metadata("v"), Spec: api.VerificationSpec{PolicyRef: "p"}}
+	b, _ := fixtureCopy("b", 1)
+	c := verificationFixture(t, p, b, v)
+	ctx := t.Context()
+	if _, err := c.operation(ctx, v, &v.Status.OperationStatus); err != nil {
+		t.Fatal(err)
+	}
+	old := m.NewTime(time.Now().Add(-time.Hour))
+	future := m.NewTime(time.Now().Add(time.Minute))
+	v.Status.Phase = "Retrying"
+	v.Status.StartedAt = &old
+	v.Status.NextRetryAt = &future
+	if _, err := c.operation(ctx, v, &v.Status.OperationStatus); err != nil {
+		t.Fatal(err)
+	}
+	if v.Status.Phase != "Failed" || v.Status.NextRetryAt != nil || metaReason(v.Status.CommonStatus, "Succeeded") != "DeadlineExceeded" {
+		t.Fatal(v.Status)
+	}
+}
+
+func TestJobUsesPlannedImage(t *testing.T) {
+	p := fixturePolicy()
+	b, _ := fixtureCopy("b", 1)
+	v := &api.Verification{ObjectMeta: metadata("v"), Spec: api.VerificationSpec{BackupRef: "b"}}
+	c := verificationFixture(t, p, b, v)
+	ctx := t.Context()
+	for _, img := range []string{"before:%s", "after:%s"} {
+		c.Image = img
+		if _, err := c.operation(ctx, v, &v.Status.OperationStatus); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var job batch.Job
+	if err := c.Get(ctx, key(v, v.Status.JobRef), &job); err != nil {
+		t.Fatal(err)
+	}
+	for _, container := range append(job.Spec.Template.Spec.InitContainers, job.Spec.Template.Spec.Containers...) {
+		if container.Image != "before:17" {
+			t.Fatal(container.Image)
+		}
 	}
 }

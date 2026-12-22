@@ -34,6 +34,8 @@ publish() {
   printf '%s\n' "- \`$tag\` (\`$sha\`)" >> "$GITHUB_STEP_SUMMARY"
 }
 bash images/percona-gate.sh
+bash images/postgres-gate.sh
+bash images/verify-layout.sh
 publish percona runner-percona "8.0.36-"
 for major in 16 17 18; do
   publish "runner-$major" runner-postgres "$major-"

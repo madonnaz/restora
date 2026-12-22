@@ -50,6 +50,9 @@ func (c *Controller) Setup(mgr ctrl.Manager) error {
 				return ctrl.Result{}, client.IgnoreNotFound(err)
 			}
 			if !x.GetDeletionTimestamp().IsZero() {
+				if _, ok := x.(*api.BackupPolicy); ok {
+					observability.Forget(req.Namespace, req.Name)
+				}
 				return ctrl.Result{}, nil
 			}
 			switch o := x.(type) {
@@ -152,6 +155,10 @@ func (c *Controller) direct() client.Reader {
 var errBusy = errors.New("ConcurrencyLimitReached")
 
 func (c *Controller) job(ctx context.Context, x client.Object, name string, t run.Task, opt api.VerificationOptions, remaining time.Duration) (*run.Outcome, error) {
+	return c.jobWithImage(ctx, x, name, t, opt, remaining, c.image(t.Major))
+}
+
+func (c *Controller) jobWithImage(ctx context.Context, x client.Object, name string, t run.Task, opt api.VerificationOptions, remaining time.Duration, image string) (*run.Outcome, error) {
 	var j batch.Job
 	err := c.direct().Get(ctx, key(x, name), &j)
 	if ae.IsNotFound(err) {
@@ -164,7 +171,7 @@ func (c *Controller) job(ctx context.Context, x client.Object, name string, t ru
 			out.Reason = "OutcomeUnknown"
 			return out, nil
 		}
-		built, err := c.Config.Build(name, x.GetNamespace(), c.image(t.Major), c.SA, t, opt, remaining)
+		built, err := c.Config.Build(name, x.GetNamespace(), image, c.SA, t, opt, remaining)
 		if err != nil {
 			return nil, err
 		}

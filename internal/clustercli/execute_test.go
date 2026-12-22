@@ -95,3 +95,22 @@ func TestUncertainRestore(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestUnavailableBackup(t *testing.T) {
+	for _, stage := range []string{"Pruning", "Pruned", "PruneFailed"} {
+		t.Run(stage, func(t *testing.T) {
+			b := &api.Backup{ObjectMeta: metav1.ObjectMeta{Name: "copy", Namespace: "ns", UID: "one"}}
+			b.Status.Phase = "Succeeded"
+			b.Status.Stage = stage
+			b.Status.Verification = &api.BackupVerification{Phase: "Succeeded", Ref: "old"}
+			if got := describe(b); got.Phase != stage || got.Verified != "" {
+				t.Fatal(got)
+			}
+			for _, verified := range []bool{false, true} {
+				if code := waitFor(t.Context(), testClient(t, b), b.DeepCopy(), verified, time.Millisecond); code != 6 {
+					t.Fatalf("expected unavailable, got %d", code)
+				}
+			}
+		})
+	}
+}

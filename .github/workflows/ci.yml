@@ -28,6 +28,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make check
+      - run: bash test/monitoring/run.sh
       - run: bash images/chart.sh
       - name: Check generated types and CRDs
         run: |
@@ -37,13 +38,17 @@ jobs:
       - run: make build
 
   integration:
-    name: Integration / ${{ matrix.suite }}
-    runs-on: ${{ matrix.suite == 'percona-arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    name: Integration / ${{ matrix.suite }} / ${{ matrix.arch }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        suite: ['16', '17', '18', percona-amd64, percona-arm64, kind]
+        suite: ['16', '17', '18', percona]
+        arch: [amd64, arm64]
+        include:
+          - suite: kind
+            arch: amd64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,10 +57,10 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Test standalone recovery with PostgreSQL and MinIO
-        if: matrix.suite != 'kind' && !startsWith(matrix.suite, 'percona-')
+        if: matrix.suite != 'kind' && matrix.suite != 'percona'
         run: make e2e-standalone PG=${{ matrix.suite }}
       - name: Verify compressed xbstream and xbcloud backups with Percona and MinIO
-        if: startsWith(matrix.suite, 'percona-')
+        if: matrix.suite == 'percona'
         run: make e2e-percona
       - name: Test the operator and Helm chart in kind
         if: matrix.suite == 'kind'

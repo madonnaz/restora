@@ -24,7 +24,11 @@ func TestCompressedFraming(t *testing.T) {
 			t.Fatal(name)
 		}
 	}
-	for _, bad := range [][]byte{nil, stream("../bad.zst"), stream("x/...zst"), stream("/tmp/bad.zst"), stream("a.xbcrypt"), frame("a.zst", 'P', 0), frame("a.zst", 'E', 0), frame("a.zst", 'P', 1), append(stream("a.zst"), stream("a.zst")...), append(stream("a.zst"), 1)} {
+	for _, bad := range [][]byte{
+		append(stream("data.ibd.zst"), stream("data.ibd.lz4")...),
+		append(stream("xtrabackup_checkpoints"), stream("xtrabackup_checkpoints.zst")...),
+		append(frame("data.ibd.zst", 'P', 0), frame("data.ibd.lz4", 'E', 0)...),
+		nil, stream("x/...lz4.zst"), stream("../bad.zst"), stream("x/...zst"), stream("/tmp/bad.zst"), stream("a.xbcrypt"), frame("a.zst", 'P', 0), frame("a.zst", 'E', 0), frame("a.zst", 'P', 1), append(stream("a.zst"), stream("a.zst")...), append(stream("a.zst"), 1)} {
 		if validate(bytes.NewReader(bad)) == nil {
 			t.Errorf("accepted %q", bad)
 		}

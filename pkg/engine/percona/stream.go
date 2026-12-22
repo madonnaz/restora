@@ -16,7 +16,13 @@ var errStream = errors.New("invalid xbstream")
 // xbstream. Only ordinary payload chunks from compressed streams are supported.
 func validate(r io.Reader) error {
 	in := bufio.NewReaderSize(r, 128<<10)
-	offsets := map[string]uint64{}
+	// Track decompressed names as two encodings can otherwise overwrite one file.
+	type fileState struct {
+		path   string
+		offset uint64
+		closed bool
+	}
+	files := map[string]fileState{}
 	for {
 		var h [14]byte
 		if _, err := io.ReadFull(in, h[:]); err == io.EOF {
@@ -33,15 +39,21 @@ func validate(r io.Reader) error {
 			return errStream
 		}
 		path := string(b)
-		dest := strings.TrimSuffix(strings.TrimSuffix(path, ".zst"), ".lz4")
-		if !fs.ValidPath(dest) || dest == "." {
+		dest := path
+		if path != "xtrabackup_checkpoints" {
+			if !strings.HasSuffix(path, ".zst") && !strings.HasSuffix(path, ".lz4") {
+				return errStream
+			}
+			dest = path[:len(path)-4]
+		}
+		if !fs.ValidPath(dest) || dest == "." || strings.HasSuffix(dest, ".zst") || strings.HasSuffix(dest, ".lz4") {
 			return errStream
 		}
-		if !fs.ValidPath(path) || path == "." || strings.ContainsAny(path, "\\\x00\r\n") || (path != "xtrabackup_checkpoints" && !strings.HasSuffix(path, ".zst") && !strings.HasSuffix(path, ".lz4")) {
+		if !fs.ValidPath(path) || path == "." || strings.ContainsAny(path, "\\\x00\r\n") {
 			return errStream
 		}
-		off, seen := offsets[path]
-		if off == ^uint64(0) || len(offsets) > 1000000 {
+		state, seen := files[dest]
+		if state.closed || (seen && state.path != path) || (!seen && len(files) >= 1000000) {
 			return errStream
 		}
 		switch h[9] {
@@ -49,10 +61,10 @@ func validate(r io.Reader) error {
 			if !seen {
 				return errStream
 			}
-			offsets[path] = ^uint64(0)
+			state.closed = true
 		case 'P':
 			var p [20]byte
-			if _, err := io.ReadFull(in, p[:]); err != nil || binary.LittleEndian.Uint64(p[8:]) != off {
+			if _, err := io.ReadFull(in, p[:]); err != nil || binary.LittleEndian.Uint64(p[8:]) != state.offset {
 				return errStream
 			}
 			size := binary.LittleEndian.Uint64(p[:])
@@ -62,16 +74,18 @@ func validate(r io.Reader) error {
 			if _, err := io.CopyN(io.Discard, in, int64(size)); err != nil {
 				return errStream
 			}
-			offsets[path] = off + size
+			state.path = path
+			state.offset += size
 		default:
 			return errStream
 		}
+		files[dest] = state
 	}
-	if len(offsets) == 0 {
+	if len(files) == 0 {
 		return errStream
 	}
-	for _, off := range offsets {
-		if off != ^uint64(0) {
+	for _, state := range files {
+		if !state.closed {
 			return errStream
 		}
 	}

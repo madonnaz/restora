@@ -86,11 +86,15 @@ func (c *Controller) policy(ctx context.Context, p *api.BackupPolicy) (ctrl.Resu
 				s.Conditions[i].LastTransitionTime = prev.LastTransitionTime
 			}
 		}
-		observability.Observe(p)
-		if equal(old.Status, p.Status) {
-			return poll, nil
+		if !equal(old.Status, p.Status) {
+			result, err := c.save(ctx, p)
+			if err == nil {
+				observability.Observe(p)
+			}
+			return result, err
 		}
-		return c.save(ctx, p)
+		observability.Observe(p)
+		return poll, nil
 	}
 	first := meta.FindStatusCondition(old.Status.Conditions, "BackupHealthy") == nil
 	spec := p.Spec

@@ -2,12 +2,20 @@ package standalone
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/madonnaz/restora/pkg/engine/postgres"
+	"github.com/madonnaz/restora/pkg/manifest"
 	"github.com/madonnaz/restora/pkg/storage/s3"
 )
 
@@ -126,5 +134,79 @@ func TestPerconaVerification(t *testing.T) {
 	}
 	if _, err := parse(strings.Fields("verify --from s3://bucket/chunk --format xbcloud --runner-image test:dev")); err == nil {
 		t.Fatal("chunk accepted as inventory")
+	}
+}
+
+func TestManagedFailureReceipt(t *testing.T) {
+	data, err := os.ReadFile("../../examples/manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := manifest.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Artifact.SizeBytes = 3
+	m.Artifact.SHA256 = strings.ToUpper(fmt.Sprintf("%x", sha256.Sum256([]byte("abc"))))
+	meta, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AWS_ACCESS_KEY_ID", "testing")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "testing")
+	t.Setenv("AWS_CONFIG_FILE", os.DevNull)
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", os.DevNull)
+	for _, tc := range []struct {
+		body  string
+		want  error
+		stage string
+	}{
+		{"bad", s3.ErrChecksum, "Downloading"},
+		{"abc", errArgs, "StartingSandbox"},
+	} {
+		t.Run(tc.stage, func(t *testing.T) {
+			receipts := make(chan s3.Verification, 2)
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPut {
+					var v s3.Verification
+					if err := json.NewDecoder(r.Body).Decode(&v); err != nil {
+						t.Error(err)
+					}
+					receipts <- v
+					return
+				}
+				body := tc.body
+				if strings.HasSuffix(r.URL.Path, "/manifest.json") {
+					body = string(meta)
+				}
+				w.Header().Set("Last-Modified", "Wed, 01 Jan 2020 00:00:00 GMT")
+				w.Header().Set("ETag", `"etag"`)
+				w.Header().Set("Content-Length", fmt.Sprint(len(body)))
+				if r.Method == http.MethodGet {
+					fmt.Fprint(w, body)
+				}
+			}))
+			defer srv.Close()
+			ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+			store, err := s3.New(t.Context(), s3.Config{Bucket: "test-bucket", Region: "us-east-1", Endpoint: srv.URL, ForcePathStyle: true, CA: ca})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e, err := store.Resolve(t.Context(), m.ID+"/manifest.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			o := options{command: "verify", image: "-invalid"}
+			if err := o.download(t.Context(), store, e); !errors.Is(err, tc.want) {
+				t.Fatalf("download: %v", err)
+			}
+			if len(receipts) != 1 {
+				t.Fatalf("expected one failure receipt, got %d", len(receipts))
+			}
+			v := <-receipts
+			if v.Result.Success || v.Result.Stage != tc.stage || v.SHA256 != m.Artifact.SHA256 {
+				t.Fatalf("wrong failure receipt: %+v", v)
+			}
+		})
 	}
 }

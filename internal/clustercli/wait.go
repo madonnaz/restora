@@ -39,7 +39,7 @@ func waitFor(ctx context.Context, c client.Client, obj client.Object, verified b
 				}
 				switch check.Status.Phase {
 				case "Succeeded":
-					if check.Status.BackupUID != string(uid) || !matchesArtifact(b.Status.Artifact, check.Status.Artifact) {
+					if check.Status.BackupUID != string(uid) || !b.Status.Artifact.MatchesManagedCopy(check.Status.Artifact) {
 						return fail(1, "verification does not match the published artifact")
 					}
 					return 0
@@ -93,10 +93,4 @@ func failureCode(obj client.Object) int {
 		}
 	}
 	return fail(1, "operation failed")
-}
-
-func matchesArtifact(a, b *api.Artifact) bool {
-	return a != nil && b != nil && a.URI != "" && a.URI == b.URI && a.VersionID == b.VersionID &&
-		a.SizeBytes > 0 && a.SizeBytes == b.SizeBytes && a.Format == b.Format && a.Checksum != nil && b.Checksum != nil &&
-		a.Checksum.Algorithm == "sha256" && len(a.Checksum.Value) == 64 && *a.Checksum == *b.Checksum
 }

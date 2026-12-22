@@ -1,0 +1,31 @@
+# Example only. Match your Prometheus and Alertmanager selectors, choose your
+# own objectives, and remove any receiver blocks you do not use.
+monitoring:
+  enabled: true
+  labels:
+    release: kube-prometheus-stack
+  interval: 30s
+  dashboard:
+    enabled: true
+  rules:
+    enabled: true
+    hold: 5m
+    missingAfter: 26h
+    rpoSeconds: 86400
+    rtoSeconds: 900
+  notifications:
+    enabled: true
+    groupWait: 30s
+    groupInterval: 5m
+    repeatInterval: 4h
+    slack:
+      secretName: restora-slack
+      secretKey: url
+      channel: "#backup-alerts"
+    telegram:
+      secretName: restora-telegram
+      secretKey: token
+      chatID: "-1001234567890"
+    webhook:
+      secretName: restora-webhook
+      secretKey: url

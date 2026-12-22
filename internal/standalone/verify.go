@@ -41,7 +41,13 @@ func (o options) dockerArgs(name, archive string) []string {
 	return args
 }
 
-func (o options) verify(ctx context.Context, s *s3.Store, e s3.Entry, f *os.File) error {
+func (o options) verify(ctx context.Context, s *s3.Store, e s3.Entry, f *os.File) (err error) {
+	pending := e.Key != ""
+	defer func() {
+		if pending && err != nil {
+			recordInterrupted(ctx, s, e, "StartingSandbox", err)
+		}
+	}()
 	archive, err := filepath.Abs(f.Name())
 	if err != nil || strings.ContainsAny(archive, ",\"\r\n") || strings.HasPrefix(o.image, "-") {
 		return errArgs
@@ -69,7 +75,6 @@ func (o options) verify(ctx context.Context, s *s3.Store, e s3.Entry, f *os.File
 		clean, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		_ = exec.CommandContext(clean, "docker", "rm", "-f", name).Run()
-		recordInterrupted(ctx, s, e, "StartingSandbox", ctx.Err())
 		return ctx.Err()
 	}
 	data := bytes.TrimSpace(output.buf.Bytes())
@@ -79,16 +84,16 @@ func (o options) verify(ctx context.Context, s *s3.Store, e s3.Entry, f *os.File
 		if err = s.WriteReport(ctx, e, id, *r, json.RawMessage(data)); err != nil {
 			return err
 		}
+		pending = false
+	} else {
+		r.ArtifactID = e.Object.SHA256
 	}
 	scope := e.Manifest.Dump.Scope
 	if scope == "" {
 		scope = "unknown"
 	}
-	if o.percona() {
-		r.ArtifactID = e.Object.SHA256
-		if r.Success {
-			scope = "full"
-		}
+	if o.percona() && r.Success {
+		scope = "full"
 	}
 	if o.output == "json" {
 		if err := json.NewEncoder(os.Stdout).Encode(struct {

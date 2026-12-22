@@ -156,15 +156,28 @@ func (c *Controller) resolve(ctx context.Context, o client.Object, p *plan) erro
 		t.Compression = x.Compression
 		return nil
 	}
-	if backup == "" {
-		var latest map[string]*api.Verification
-		if target != nil {
-			var checks api.VerificationList
-			if err := c.List(ctx, &checks, client.InNamespace(o.GetNamespace())); err != nil {
-				return err
-			}
-			latest = completedChecks(checks.Items, t.PolicyUID)
+	var latest map[string]*api.Verification
+	if target != nil {
+		var checks api.VerificationList
+		if err := c.List(ctx, &checks, client.InNamespace(o.GetNamespace())); err != nil {
+			return err
 		}
+		latest = completedChecks(checks.Items, t.PolicyUID)
+		// An explicit backup may be restored without verification, but
+		// the warning must reflect rechecks even before policy reconciliation.
+		if backup != "" {
+			v := latest[string(b.UID)]
+			b.Status.Verification = nil
+			if v != nil {
+				phase := "Failed"
+				if matchesVerification(&b, v) {
+					phase = "Succeeded"
+				}
+				b.Status.Verification = &api.BackupVerification{Phase: phase, Ref: v.Name}
+			}
+		}
+	}
+	if backup == "" {
 		var list api.BackupList
 		if err := c.List(ctx, &list, client.InNamespace(o.GetNamespace())); err != nil {
 			return err
@@ -260,6 +273,7 @@ func (c *Controller) operation(ctx context.Context, x client.Object, s *api.Oper
 	}
 	now := m.Now()
 	finish := func(phase, reason string) (ctrl.Result, error) {
+		s.NextRetryAt = nil
 		s.CompletedAt = &now
 		s.Phase = phase
 		value := map[string]string{"Succeeded": "True", "Failed": "False", "OutcomeUnknown": "Unknown"}[phase]
@@ -313,9 +327,6 @@ func (c *Controller) operation(ctx context.Context, x client.Object, s *api.Oper
 		}
 		return c.save(ctx, x)
 	}
-	if s.NextRetryAt != nil && now.Before(s.NextRetryAt) {
-		return poll, nil
-	}
 	if s.StartedAt == nil {
 		s.StartedAt = &now
 		s.Attempt = 1
@@ -336,6 +347,11 @@ func (c *Controller) operation(ctx context.Context, x client.Object, s *api.Oper
 		}
 		return finish("Failed", "DeadlineExceeded")
 	}
+	// Retry backoff consumes the same deadline as the attempts.
+	if s.NextRetryAt != nil && now.Before(s.NextRetryAt) {
+		return poll, nil
+	}
+	s.NextRetryAt = nil
 	if t.Operation == "backup" && t.Major == "" {
 		b := x.(*api.Backup)
 		if b.Status.Engine == nil {
@@ -347,7 +363,12 @@ func (c *Controller) operation(ctx context.Context, x client.Object, s *api.Oper
 		}
 	}
 	name := fmt.Sprintf("%s-%s-%d", t.Operation, t.UID, s.Attempt)
-	out, e := c.job(ctx, x, name, t, opt, remaining)
+	image := p.RunnerImage
+	// An auto-detected major becomes known only after discovery.
+	if image == "" || t.Major != p.Task.Major {
+		image = c.image(t.Major)
+	}
+	out, e := c.jobWithImage(ctx, x, name, t, opt, remaining, image)
 	if errors.Is(e, errBusy) {
 		if s.JobRef == "" && metaReason(s.CommonStatus, "Scheduled") != "ConcurrencyLimitReached" {
 			s.StartedAt = nil
@@ -394,7 +415,8 @@ func (c *Controller) operation(ctx context.Context, x client.Object, s *api.Oper
 		switch out.Reason {
 		case "LockTimeout", "ConnectionFailed", "StorageUnavailable", "NetworkTimeout", "Evicted":
 			if s.Attempt <= int32(retries) && t.Operation != "restore" {
-				d := min(5*time.Minute, scheduler.Duration(opt.RetryDelay, 30*time.Second)*(1<<min(s.Attempt-1, 12)))
+				base := min(5*time.Minute, scheduler.Duration(opt.RetryDelay, 30*time.Second))
+				d := min(5*time.Minute, base*(1<<min(s.Attempt-1, 12)))
 				next := m.NewTime(now.Add(d))
 				s.NextRetryAt = &next
 				s.Phase = "Retrying"
@@ -439,14 +461,14 @@ func (c *Controller) operation(ctx context.Context, x client.Object, s *api.Oper
 		if t.ManifestKey != "" && !t.ReadOnly && out.Artifact != nil {
 			t.Operation = "publish"
 			t.Publish = out
-			pub, e := c.job(ctx, x, "publish-"+t.UID, t, c.Config.Defaults["inspect"], min(remaining, 2*time.Minute))
+			pub, e := c.jobWithImage(ctx, x, "publish-"+t.UID, t, c.Config.Defaults["inspect"], min(remaining, 2*time.Minute), image)
 			if e != nil || pub == nil {
 				return poll, e
 			}
+			c.ttl(ctx, x, "publish-"+t.UID, pub.Success)
 			if !pub.Success {
 				return finish("Failed", "ReportPublicationFailed")
 			}
-			c.ttl(ctx, x, "publish-"+t.UID, true)
 		}
 	}
 	if !out.Success {

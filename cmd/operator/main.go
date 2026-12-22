@@ -5,6 +5,7 @@ import (
 	api "github.com/madonnaz/restora/api/v1alpha1"
 	"github.com/madonnaz/restora/internal/controller"
 	"github.com/madonnaz/restora/internal/version"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes/scheme"
 	"os"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -42,7 +43,7 @@ func main() {
 			opt.Cache.DefaultNamespaces[n] = cache.Config{}
 		}
 	}
-	opt.Client.Cache = &client.CacheOptions{DisableFor: []client.Object{&api.Backup{}, &api.Verification{}, &api.BackupPolicy{}, &api.Restore{}}}
+	opt.Client.Cache = &client.CacheOptions{DisableFor: []client.Object{&corev1.ConfigMap{}, &api.Backup{}, &api.Verification{}, &api.BackupPolicy{}, &api.Restore{}}}
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), opt)
 	must(err)
 	c := controller.Controller{Client: mgr.GetClient(), Image: os.Getenv("RESTORA_RUNNER_IMAGE"), SA: os.Getenv("RESTORA_RUNNER_SA")}

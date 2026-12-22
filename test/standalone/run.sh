@@ -45,7 +45,8 @@ mc() {
 }
 mc mb local/backups
 mc version enable local/backups
-docker exec "$pg" psql -U postgres -d source -c 'CREATE TABLE invoices(id int); INSERT INTO invoices SELECT generate_series(1,42)'
+docker exec "$pg" psql -U postgres -d source -c 'CREATE TABLE invoices(id int); INSERT INTO invoices SELECT generate_series(1,42)' \
+  -c "CREATE TABLE documents(body xml); INSERT INTO documents VALUES ('<invoice>42</invoice>')"
 docker exec "$pg" createdb -U postgres recovery
 # pg_dump, psql and pg_restore must match the test server's major version.
 # The engine intentionally strips unrelated environment variables.
@@ -83,6 +84,7 @@ echo '- {name: invoices, rowCount: {table: public.invoices, min: 42, max: 42}}' 
 cli verify --from "$prefix$key" --runner-image "$runner" --checks "$work/checks.yaml"
 cli restore --from "$prefix" --latest-verified --target-url-env TARGET_DB --yes
 [[ "$(docker exec "$pg" psql -U postgres -d recovery -Atc 'SELECT count(*) FROM invoices')" == 42 ]]
+[[ "$(docker exec "$pg" psql -U postgres -d recovery -Atc 'SELECT body::text FROM documents')" == '<invoice>42</invoice>' ]]
 expect_error 1 TargetNotEmpty restore --from "$prefix" --latest-verified --target-url-env TARGET_DB --yes
 # Interrupt the sandbox after the manifest and archive were resolved.
 # A stale success must no longer authorize latest-verified recovery.

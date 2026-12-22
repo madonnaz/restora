@@ -295,3 +295,16 @@ func TestEndpointNotInherited(t *testing.T) {
 		t.Error("unexpected endpoint override")
 	}
 }
+
+func TestMissingListedReceiptIsNotAnOrphanedDump(t *testing.T) {
+	s := testStore(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		fmt.Fprint(w, `<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>db/x/verifications/check.json</Key><ETag>"r"</ETag></Contents></ListBucketResult>`)
+	})
+	if err := s.reports(t.Context(), Entry{Key: "x/manifest.json"}, nil); !errors.Is(err, ErrChanged) {
+		t.Fatalf("disappearing receipt should stop catalog selection: %v", err)
+	}
+}

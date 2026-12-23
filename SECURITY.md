@@ -1,6 +1,6 @@
 # Security
 
-Restora is a development build. Test recovery on disposable infrastructure before granting access to production backups.
+Restora uses a v1alpha1 Kubernetes API. Test recovery on disposable infrastructure before granting access to production backups.
 
 ## Reporting a vulnerability
 

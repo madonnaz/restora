@@ -210,5 +210,6 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
             --title "Restora $GITHUB_REF_NAME" \
-            --notes "Installation and signature verification: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/release/README.md" \
+            --notes "Changes: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md
+          Installation and signature verification: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/release/README.md" \
             bin/assets/*

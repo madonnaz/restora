@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest a workflow or improvement.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to recover or verify?
+      description: Describe the database, backup format, constraints and current workaround. Omit sensitive information.
+    validations:
+      required: true
+  - type: textarea
+    id: success
+    attributes:
+      label: How would you know it worked?
+      description: Give an example of a successful run and a failure Restora should detect.
+    validations:
+      required: true

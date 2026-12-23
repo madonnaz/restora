@@ -2,13 +2,28 @@
 
 **In Restora We Trust**
 
+[![CI](https://github.com/madonnaz/restora/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/madonnaz/restora/actions/workflows/ci.yml)
+[Apache 2.0](LICENSE) · [Changelog](CHANGELOG.md) · [Get help](SUPPORT.md)
+
 Restora tests PostgreSQL backups by restoring them in a temporary instance, running data checks and recording the exact artifact and outcome. You can point it at existing S3 dumps with read-only credentials or ask it to create custom-format backups. The Kubernetes operator and standalone CLI share the storage and PostgreSQL code.
 
-This is a development build of the PostgreSQL MVP. The API is `restora.sh/v1alpha1`. Build locally or use [container images](#container-images) from a successful GitHub Actions run.
+[Website](https://madonnaz.github.io/restora/) · [Quick start](https://madonnaz.github.io/restora/docs.html) · [Releases](https://github.com/madonnaz/restora/releases)
+
+The Kubernetes API is `restora.sh/v1alpha1`. Build locally or use [container images](#container-images) from a successful GitHub Actions run.
 
 [Configuration examples](examples/README.md) · [Helm chart](charts/restora/README.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 Experimental [Percona Server for MySQL verification](examples/percona.md) uses a separate, opt-in runner for full, compressed XtraBackup 8.0 copies. The published PostgreSQL images do not include Percona tools.
+
+## Where to start
+
+| Goal | First step |
+| --- | --- |
+| Test without cloud credentials | [Run a disposable Docker recovery](#try-it-locally) |
+| Check an S3 dump once | [Use the standalone CLI](#use-an-existing-backup) |
+| Schedule checks in Kubernetes | [Install the chart](#install-from-ghcr) and [configure read-only storage](examples/README.md#verify-existing-backups) |
+| Create and manage backups | [Review the managed policy](examples/managed.yaml) |
+| Investigate a failed check | [Troubleshooting](SUPPORT.md#when-a-verification-fails) |
 
 ## Try it locally
 

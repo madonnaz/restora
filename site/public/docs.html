@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Quick start — Restora</title>
+    <meta
+      name="description"
+      content="Verify PostgreSQL backups from S3 with a real restore and data checks. Run Restora on Kubernetes or locally with Docker."
+    />
+    <link rel="icon" href="restora.png" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="index.html"
+          ><img src="restora.png" alt="" />Restora</a
+        >
+        <nav aria-label="Main">
+          <a href="index.html#demo">Demo</a
+          ><a href="index.html#examples">Examples</a
+          ><a href="docs.html">Documentation</a>
+        </nav>
+        <a class="github" href="https://github.com/madonnaz/restora"
+          ><img src="github.svg" alt="" />GitHub
+          <span aria-hidden="true">↗</span></a
+        >
+      </div>
+    </header>
+    <main class="wrap manual">
+      <aside>
+        <div class="eyebrow">Quick start</div>
+        <nav aria-label="Guide">
+          <a href="#local">Local test</a><a href="#s3">Existing S3 backup</a
+          ><a href="#operator">Kubernetes</a><a href="#results">Results</a
+          ><a href="#percona">Percona</a><a href="#monitoring">Monitoring</a
+          ><a href="#help">Get help</a>
+        </nav>
+      </aside>
+      <article class="guide">
+        <div class="eyebrow">Documentation · v1alpha1</div>
+        <h1>Quick start</h1>
+        <p>
+          Try a disposable PostgreSQL backup locally, then configure a scheduled
+          check in a test cluster.
+        </p>
+        <h2 id="local">Run a local recovery test</h2>
+        <p>
+          Install Git, Go 1.26.12 or later, Make, Bash, Docker, OpenSSL and
+          Python 3. Start Docker. The test creates temporary PostgreSQL and
+          MinIO containers and needs no production credentials.
+        </p>
+        <div class="panel">
+          <div class="top">
+            <span>Terminal</span><button class="copy">Copy</button>
+          </div>
+          <pre
+            tabindex="0"
+          ><code>git clone https://github.com/madonnaz/restora.git
+cd restora
+make e2e-standalone PG=17</code></pre>
+        </div>
+        <p>
+          The test creates, verifies and restores a backup. It also checks that
+          a timeout invalidates an earlier success. Use <code>PG=16</code> or
+          <code>PG=18</code> to test another supported version.
+        </p>
+        <h2 id="s3">Verify an existing S3 backup</h2>
+        <p>
+          From the repository root, build the CLI and matching runner. Use an
+          isolated Docker host. Configure AWS SDK credentials with read access
+          to the object. Replace the example URI and region for your PostgreSQL
+          17 gzip SQL dump.
+        </p>
+        <div class="panel">
+          <div class="top">
+            <span>Terminal</span><button class="copy">Copy</button>
+          </div>
+          <pre tabindex="0"><code>make build images PG=17
+bin/restora verify --from s3://example-bucket/payments/backup.sql.gz \
+  --format pg_dump_plain --compression gzip --postgres-version 17 \
+  --region us-east-1 --runner-image restora-runner:17-dev</code></pre>
+        </div>
+        <p>
+          Supply <code>--sha256</code> with a trusted digest when available. A
+          digest computed during download alone cannot confirm who produced a
+          backup.
+        </p>
+        <h2 id="operator">Schedule checks on Kubernetes</h2>
+        <p>
+          Use Helm and kubectl with a trusted test cluster. For a
+          <a href="https://github.com/madonnaz/restora/releases"
+            >published release</a
+          >, set <code>CHART_VERSION</code> to the version without the leading
+          <code>v</code>. For development builds, choose a successful main run
+          in
+          <a href="https://github.com/madonnaz/restora/actions/workflows/ci.yml"
+            >GitHub Actions</a
+          >
+          and set <code>CHART_VERSION</code> to its exact published chart
+          version. Confirm the cluster can pull the GHCR images.
+        </p>
+        <div class="panel">
+          <div class="top">
+            <span>Terminal</span><button class="copy">Copy</button>
+          </div>
+          <pre
+            tabindex="0"
+          ><code>: &quot;${CHART_VERSION:?Set CHART_VERSION to an exact published version}&quot;
+helm upgrade --install restora oci://ghcr.io/madonnaz/charts/restora \
+  --version &quot;$CHART_VERSION&quot; --namespace backups --create-namespace</code></pre>
+        </div>
+        <p>
+          The chart installs five CRDs and watches the release namespace by
+          default. Restrict resource creation to trusted users. Review
+          <a href="https://github.com/madonnaz/restora/tree/main/charts/restora"
+            >namespace permissions, allowlists and CRD upgrades</a
+          >
+          before using shared environments.
+        </p>
+        <h3>Connect read-only storage</h3>
+        <p>
+          Provision a Secret named <code>s3-reader</code> in
+          <code>backups</code> using your secret manager. Set
+          <code>AWS_ACCESS_KEY_ID</code>,
+          <code>AWS_SECRET_ACCESS_KEY</code> and, for temporary credentials,
+          <code>AWS_SESSION_TOKEN</code>. Grant listing on the selected prefix
+          and read access to dumps and checksum files. Keep credentials out of
+          Git.
+        </p>
+        <p>
+          Save this manifest as <code>storage-readonly.yaml</code> and replace
+          the bucket and region.
+        </p>
+        <div class="panel">
+          <div class="top">
+            <span>storage-readonly.yaml</span><button class="copy">Copy</button>
+          </div>
+          <pre tabindex="0"><code>apiVersion: restora.sh/v1alpha1
+kind: BackupStorage
+metadata:
+  name: external-s3
+  namespace: backups
+spec:
+  accessMode: ReadOnly
+  s3:
+    bucket: replace-with-your-source-bucket
+    region: eu-central-1
+    auth:
+      secretRef: {name: s3-reader}</code></pre>
+        </div>
+        <h3>Choose the backup and checks</h3>
+        <p>
+          Save the
+          <a href="index.html#examples">PostgreSQL policy example</a> as
+          <code>existing-postgres.yaml</code>. Adjust the prefix, PostgreSQL
+          version, schedule and table name. Each matching dump needs a sibling
+          file ending in <code>.sql.gz.sha256</code>.
+        </p>
+        <p>
+          Verification is opt-in. Applying the default PostgreSQL example
+          requests a check immediately and schedules daily checks at 06:00 UTC.
+          It skips already verified copies. Restora never deletes external
+          backups.
+        </p>
+        <div class="panel">
+          <div class="top">
+            <span>Terminal</span><button class="copy">Copy</button>
+          </div>
+          <pre tabindex="0"><code>kubectl apply -f storage-readonly.yaml
+kubectl apply -f existing-postgres.yaml
+kubectl -n backups get backuppolicy legacy-payments -o yaml
+kubectl -n backups get verifications</code></pre>
+        </div>
+        <h2 id="results">Read the result</h2>
+        <p>
+          Compare the latest attempt with the last verified object. Check its
+          path, age, duration and individual data checks. This policy ignores
+          objects younger than 15 minutes. A copy older than 24 hours fails
+          freshness even if PostgreSQL starts.
+        </p>
+        <p>
+          A successful check covers the selected data assertions. It does not
+          validate owners, grants or point-in-time recovery. For permanent
+          recovery, use a trusted PostgreSQL custom archive and an empty
+          database. See the
+          <a href="https://github.com/madonnaz/restora/tree/main/examples"
+            >recovery examples</a
+          >.
+        </p>
+        <h2 id="percona">Experimental Percona support</h2>
+        <p>
+          For Percona Server for MySQL 8.0.36, set
+          <code>runners.percona</code> to the matching runner image. Verify
+          full, compressed, unencrypted XtraBackup copies in a single xbstream
+          object or through a completed
+          <code>xbcloud put --md5</code> inventory.
+        </p>
+        <p>
+          Allow space for the expanded database and temporary files. This
+          integration only verifies existing backups. Read the
+          <a
+            href="https://github.com/madonnaz/restora/blob/main/examples/percona.md"
+            >Percona setup guide</a
+          >
+          before enabling it.
+        </p>
+        <h2 id="monitoring">Monitor scheduled checks</h2>
+        <p>
+          The operator exposes Prometheus metrics. With Prometheus Operator
+          installed, set <code>monitoring.enabled=true</code> in Helm for a
+          ServiceMonitor and alert rules. Check the target in Prometheus before
+          enabling alerts.
+        </p>
+        <p>
+          The
+          <a
+            href="https://github.com/madonnaz/restora/blob/main/charts/restora/MONITORING.md"
+            >monitoring guide</a
+          >
+          covers the Grafana dashboard, Slack, Telegram and webhook delivery.
+          Store tokens in Secrets.
+        </p>
+        <h2 id="help">Get help</h2>
+        <p>
+          Check the failed Job, backup age, checksum and table names. Share only
+          synthetic examples when
+          <a href="https://github.com/madonnaz/restora/issues/new/choose"
+            >reporting an issue</a
+          >. See the
+          <a href="https://github.com/madonnaz/restora/blob/main/SECURITY.md"
+            >security policy</a
+          >
+          for sensitive reports.
+        </p>
+      </article>
+    </main>
+    <footer>
+      <div class="wrap bar">
+        <a class="brand" href="index.html"
+          ><img src="restora.png" alt="" />Restora</a
+        ><small>Open source · Apache 2.0 · v1alpha1</small
+        ><a href="docs.html">Docs</a
+        ><a href="https://github.com/madonnaz/restora/issues">Issues ↗</a>
+      </div>
+    </footer>
+  </body>
+</html>

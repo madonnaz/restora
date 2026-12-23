@@ -1,0 +1,28 @@
+name: Bug report
+description: Report a reproducible backup, verification or recovery problem.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Read [SECURITY.md](https://github.com/madonnaz/restora/blob/main/SECURITY.md) for private vulnerability reports. Use synthetic data and remove credentials, object keys, endpoints, customer names and connection strings.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include Restora version or commit, operating system, CPU, database version, backup format, and Kubernetes or Docker version.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include the smallest sanitized policy or CLI invocation that reproduces the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual outcome
+      description: Include the operation phase, reason and data check that failed. Mention whether a previous successful result was shown.
+    validations:
+      required: true

@@ -2,7 +2,7 @@
 
 ## Install the CLI
 
-After a stable release is published, select its exact tag from [GitHub Releases](https://github.com/madonnaz/restora/releases). The examples use `v0.1.0` as a placeholder. Linux and macOS users need Bash, curl, tar, sha256sum or shasum, and [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/).
+Select the exact published tag from [GitHub Releases](https://github.com/madonnaz/restora/releases). These examples use `v0.1.0`. Linux and macOS users need Bash, curl, tar, sha256sum or shasum, and [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/).
 
 From a trusted checkout of that tag, run the following command.
 
@@ -56,3 +56,15 @@ Use `shasum -a 256 -c SHA256SUMS` if sha256sum is unavailable. Follow the [chart
 Registry uploads, signing and GitHub Releases are separate operations. A failed run can leave OCI tags or a draft behind. Inspect the run and existing assets before retrying. Never move a published tag. A published version requires a new patch release for corrections. A failed signing check stops GitHub Release creation.
 
 Run `bash release/test.sh` for offline fixture tests of packaging, signing arguments and installation. The tests use doubles for Cosign and curl. Only a trusted tag run exercises the live OIDC signer and registry.
+
+## Rehearse a public installation
+
+Use Docker, Go, jq, OpenSSL, Helm and kubectl. From the repository root, pass the exact dev chart version of the candidate commit from a green main run.
+
+```sh
+bash release/smoke.sh "$CHART_VERSION"
+```
+
+This creates a new kind cluster with its own kubeconfig, pulls the chart with an empty registry configuration, waits for the operator, checks five CRDs and validates the example storage and policy through server-side dry run. The cluster is deleted on exit. No S3 credentials are needed. Run `make e2e-kind` separately to test recovery with synthetic data.
+
+Before tagging, update the changelog with the intended version, review known limitations and verify the site links. Check that the release tag points at the reviewed main commit. After publication, repeat the smoke test with the stable chart version, verify all signed assets as above and confirm the CLI version from a clean installation.

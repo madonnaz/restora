@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Restora — Database backup verification</title>
+    <meta
+      name="description"
+      content="Verify PostgreSQL backups from S3 with a real restore and data checks. Run Restora on Kubernetes or locally with Docker."
+    />
+    <link rel="icon" href="restora.png" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="index.html"
+          ><img src="restora.png" alt="" />Restora</a
+        >
+        <nav aria-label="Main">
+          <a href="index.html#demo">Demo</a
+          ><a href="index.html#examples">Examples</a
+          ><a href="docs.html">Documentation</a>
+        </nav>
+        <a class="github" href="https://github.com/madonnaz/restora"
+          ><img src="github.svg" alt="" />GitHub
+          <span aria-hidden="true">↗</span></a
+        >
+      </div>
+    </header>
+    <main>
+      <section class="wrap hero">
+        <div>
+          <div class="eyebrow">In Restora We Trust</div>
+          <h1>Will your backup<br /><em>restore?</em></h1>
+          <p>
+            Test PostgreSQL backups from S3 with a real restore and data checks.
+            Run Restora on Kubernetes or locally with Docker.
+          </p>
+          <div class="actions">
+            <a class="button" href="docs.html"
+              >Quick start <span aria-hidden="true">→</span></a
+            ><a class="button light" href="#demo"
+              ><svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+              >
+                <path
+                  d="M4 2L14 8 4 14Z"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                /></svg
+              >Try the demo</a
+            >
+          </div>
+        </div>
+        <img
+          class="hero-art"
+          src="recovery.svg"
+          alt="Database protected by an orange life ring"
+        />
+      </section>
+      <div class="rail">
+        <div class="wrap tools">
+          <span>Works with</span>
+          <b><img src="postgresql.svg" alt="" />PostgreSQL</b>
+          <b
+            ><svg
+              width="30"
+              height="32"
+              viewBox="0 0 30 32"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <ellipse cx="15" cy="5" rx="14" ry="5" />
+              <path d="M1 8Q15 16 29 8L25 27Q15 34 5 27Z" />
+              <path
+                d="M4 15Q15 21 26 15"
+                fill="none"
+                stroke="white"
+                stroke-width="1.5"
+              /></svg
+            >Amazon S3</b
+          >
+          <b><img src="kubernetes.svg" alt="" />Kubernetes</b>
+          <b><img src="helm.svg" alt="" />Helm</b>
+        </div>
+      </div>
+      <section class="wrap split" id="demo">
+        <div>
+          <div class="eyebrow">Interactive demo</div>
+          <h2>See what passed.</h2>
+          <p>
+            A database can start with a missing table. Try a missing table or a
+            stale backup. See why a successful restore can still fail
+            verification.
+          </p>
+          <label for="scenario">Simulated backup</label>
+          <select id="scenario">
+            <option value="good">Complete backup</option>
+            <option value="bad">Missing orders table</option>
+            <option value="old">Older than 24 hours</option>
+          </select>
+          <button id="run" class="button">
+            Run verification <span aria-hidden="true">→</span>
+          </button>
+          <small>Runs in your browser with sample data.</small>
+        </div>
+        <div class="panel report">
+          <div class="top">
+            <span>Verification report</span
+            ><strong id="status" role="status">✓ Verified</strong>
+          </div>
+          <div class="details">
+            <small>PostgreSQL 17 · S3 object</small>
+            <code id="file">legacy/payments/0600.sql.gz</code>
+            <ol id="steps">
+              <li>Download backup</li>
+              <li>Verify SHA-256</li>
+              <li>Restore PostgreSQL</li>
+              <li>Check public.orders</li>
+            </ol>
+            <div class="bottom">
+              Backup age <b id="age">2h 16m</b>
+              <span>Duration <b id="elapsed">38s</b></span>
+            </div>
+            <div class="history">
+              Freshness limit <code id="fresh">24h</code>
+            </div>
+            <div class="history">
+              Last verified copy <code>0600.sql.gz</code>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="wrap split" id="examples">
+        <div>
+          <div class="eyebrow">Policy builder</div>
+          <h2>Start with the backups you have.</h2>
+          <p>
+            Give Restora read-only access to an S3 prefix. The operator can
+            verify existing backups on a schedule without connecting to
+            production.
+          </p>
+          <div class="settings">
+            <div>
+              <label for="version">Database</label>
+              <select id="version">
+                <option value="16">PostgreSQL 16</option>
+                <option value="17" selected>PostgreSQL 17</option>
+                <option value="18">PostgreSQL 18</option>
+              </select>
+            </div>
+            <div>
+              <label for="hour">Daily check · UTC</label
+              ><select id="hour"></select>
+            </div>
+          </div>
+          <p id="hint"></p>
+          <a id="setup" class="more" href="docs.html#operator"
+            >Configure storage and checks →</a
+          >
+        </div>
+        <div class="panel editor">
+          <div class="top">
+            <select id="format" aria-label="Policy example">
+              <option value="pg">PostgreSQL · SQL gzip</option>
+              <option value="stream">Percona · xbstream</option>
+              <option value="cloud">Percona · xbcloud</option></select
+            ><button class="copy">Copy YAML</button>
+          </div>
+          <pre tabindex="0"><code id="yaml"></code></pre>
+        </div>
+      </section>
+      <section class="wrap start">
+        <div>
+          <div class="eyebrow">Run it locally</div>
+          <h2>Try a restore with sample data.</h2>
+          <p>
+            Start PostgreSQL and MinIO in Docker. No cloud account or production
+            credentials required.
+          </p>
+        </div>
+        <a class="button" href="docs.html#local"
+          >Local walkthrough <span aria-hidden="true">→</span></a
+        >
+      </section>
+    </main>
+    <footer>
+      <div class="wrap bar">
+        <a class="brand" href="index.html"
+          ><img src="restora.png" alt="" />Restora</a
+        ><small>Open source · Apache 2.0 · v1alpha1</small
+        ><a href="docs.html">Docs</a
+        ><a href="https://github.com/madonnaz/restora/issues">Issues ↗</a>
+      </div>
+    </footer>
+  </body>
+</html>

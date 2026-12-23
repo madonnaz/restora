@@ -27,9 +27,9 @@ type Plan struct {
 }
 
 func Build(r api.Retention, copies []Copy, now time.Time, loc *time.Location, failed bool) (Plan, error) {
-	st := api.RetentionStatus{DryRun: r.DryRun, CalculatedAt: metav1.NewTime(now), TotalBackups: int64(len(copies)), RetainedByRule: map[string]int64{}}
+	st := api.RetentionStatus{DryRun: r.DryRun == nil || *r.DryRun, CalculatedAt: metav1.NewTime(now), TotalBackups: int64(len(copies)), RetainedByRule: map[string]int64{}}
 	p := Plan{Reasons: map[string][]string{}}
-	if r.Enabled != nil && !*r.Enabled {
+	if r.Enabled == nil || !*r.Enabled {
 		return p, nil
 	}
 	if loc == nil || now.IsZero() {
@@ -156,7 +156,7 @@ func Build(r api.Retention, copies []Copy, now time.Time, loc *time.Location, fa
 		st.ReclaimableBytes += c.Bytes
 		if int(st.PlannedDeletes) < limit {
 			st.PlannedDeletes++
-			if !r.DryRun {
+			if !st.DryRun {
 				p.Delete = append(p.Delete, c.UID)
 			}
 		}

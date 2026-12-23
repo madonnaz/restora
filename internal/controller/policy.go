@@ -159,7 +159,7 @@ func (c *Controller) policy(ctx context.Context, p *api.BackupPolicy) (ctrl.Resu
 	set("VerificationHealthy", "Unknown", "Pending")
 	set("WarningsPresent", "False", "NoWarnings")
 	set("BackupFresh", "Unknown", "Disabled")
-	if spec.Retention == nil || spec.Retention.Enabled != nil && !*spec.Retention.Enabled {
+	if spec.Retention == nil || spec.Retention.Enabled == nil || !*spec.Retention.Enabled {
 		set("RetentionHealthy", "Unknown", "Disabled")
 	}
 	// Attempts are ordered by request time, outcomes by completion time,

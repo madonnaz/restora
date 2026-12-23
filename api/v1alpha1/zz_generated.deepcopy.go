@@ -1099,6 +1099,11 @@ func (in *Retention) DeepCopyInto(out *Retention) {
 		*out = new(bool)
 		**out = **in
 	}
+	if in.DryRun != nil {
+		in, out := &in.DryRun, &out.DryRun
+		*out = new(bool)
+		**out = **in
+	}
 	if in.KeepLastVerified != nil {
 		in, out := &in.KeepLastVerified, &out.KeepLastVerified
 		*out = new(Count)

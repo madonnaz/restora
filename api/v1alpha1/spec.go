@@ -201,8 +201,11 @@ type Source struct {
 
 // +kubebuilder:validation:XValidation:rule="(has(self.enabled) && !self.enabled) || has(self.keepWithin) || (has(self.keepLast) && self.keepLast>0) || (has(self.daily) && self.daily>0) || (has(self.weekly) && self.weekly>0) || (has(self.monthly) && self.monthly>0) || (has(self.yearly) && self.yearly>0)"
 type Retention struct {
-	Enabled  *bool `json:"enabled,omitempty"`
-	DryRun   bool  `json:"dryRun,omitempty"`
+	// +kubebuilder:default=false
+	Enabled *bool `json:"enabled,omitempty"`
+	// Omission always previews the plan, including for previously stored policies.
+	// +kubebuilder:default=true
+	DryRun   *bool `json:"dryRun,omitempty"`
 	KeepLast Count `json:"keepLast,omitempty"`
 	Daily    Count `json:"daily,omitempty"`
 	Weekly   Count `json:"weekly,omitempty"`

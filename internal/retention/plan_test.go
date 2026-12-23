@@ -2,6 +2,7 @@ package retention
 
 import (
 	"fmt"
+	"k8s.io/utils/ptr"
 	"slices"
 	"testing"
 	"time"
@@ -22,7 +23,7 @@ func TestIndependentProtection(t *testing.T) {
 	rows[4].PinnedUntil = now.Add(time.Hour).Format(time.RFC3339)
 	rows[5].Verified = true
 	rows[6].PinnedUntil = now.Format(time.RFC3339)
-	plan, err := Build(api.Retention{KeepLast: 1}, rows, now, time.UTC, false)
+	plan, err := Build(api.Retention{Enabled: ptr.To(true), DryRun: ptr.To(false), KeepLast: 1}, rows, now, time.UTC, false)
 	if err != nil || plan.Status.ProtectedBackups != 6 || plan.Status.ReclaimableBytes != 200 || !slices.Equal(plan.Delete, []string{"old", "expired"}) {
 		t.Fatal(plan, err)
 	}
@@ -32,7 +33,7 @@ func TestGFS(t *testing.T) {
 	rows[2].Verified = true
 	rows[3].Verified = true
 	zero := api.Count(0)
-	r := api.Retention{Daily: 2, Yearly: 2, KeepLastVerified: &zero}
+	r := api.Retention{Enabled: ptr.To(true), DryRun: ptr.To(false), Daily: 2, Yearly: 2, KeepLastVerified: &zero}
 	plan, err := Build(r, rows, now, time.UTC, false)
 	if err != nil || !slices.Equal(plan.Delete, []string{"earlier", "previous"}) || !slices.Contains(plan.Reasons["better"], "daily") || !slices.Contains(plan.Reasons["year"], "yearly") {
 		t.Fatal(plan, err)
@@ -47,7 +48,7 @@ func TestKeepWithinAndLimits(t *testing.T) {
 		dry, failed      bool
 		planned, deleted int
 	}{{true, false, 10, 0}, {false, false, 10, 10}, {false, true, 0, 0}} {
-		plan, err := Build(api.Retention{KeepWithin: "1d", DryRun: tc.dry}, rows, now, time.UTC, tc.failed)
+		plan, err := Build(api.Retention{KeepWithin: "1d", Enabled: ptr.To(true), DryRun: &tc.dry}, rows, now, time.UTC, tc.failed)
 		if err != nil || plan.Status.DeletionCandidates != 25 || plan.Status.PlannedDeletes != int64(tc.planned) || len(plan.Delete) != tc.deleted {
 			t.Fatal(plan, err)
 		}
@@ -58,11 +59,25 @@ func TestKeepWithinAndLimits(t *testing.T) {
 }
 func TestFailClosed(t *testing.T) {
 	for _, r := range []api.Retention{{}, {KeepLast: -1}, {KeepWithin: "0d"}, {KeepWithin: "1.5d"}, {KeepWithin: "2000000d"}} {
+		r.Enabled = ptr.To(true)
 		if p, err := Build(r, []Copy{copyAt("latest", 0), copyAt("old", 200)}, now, time.UTC, false); err == nil || len(p.Delete) > 0 {
 			t.Errorf("accepted %+v", r)
 		}
 	}
-	if _, err := Build(api.Retention{KeepLast: 1}, []Copy{copyAt("a", 0), copyAt("a", 1)}, now, time.UTC, false); err == nil {
+	if _, err := Build(api.Retention{Enabled: ptr.To(true), DryRun: ptr.To(false), KeepLast: 1}, []Copy{copyAt("a", 0), copyAt("a", 1)}, now, time.UTC, false); err == nil {
 		t.Fatal("duplicate UID")
+	}
+}
+
+func TestDeletionRequiresExplicitConsent(t *testing.T) {
+	for _, r := range []api.Retention{
+		{KeepLast: 1}, {KeepLast: 1, DryRun: ptr.To(false)},
+		{KeepLast: 1, Enabled: ptr.To(false), DryRun: ptr.To(false)},
+		{KeepLast: 1, Enabled: ptr.To(true)},
+	} {
+		p, err := Build(r, []Copy{copyAt("new", 0), copyAt("old", 24)}, now, time.UTC, false)
+		if err != nil || len(p.Delete) != 0 {
+			t.Fatal(r, p, err)
+		}
 	}
 }

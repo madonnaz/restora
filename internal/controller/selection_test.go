@@ -176,7 +176,7 @@ func TestRetentionDefersAfterConcurrentFailure(t *testing.T) {
 	assertCurrent(false)
 }
 
-func TestVerificationPolicyOverride(t *testing.T) {
+func TestVerificationTimeoutOverrideKeepsChecks(t *testing.T) {
 	p := fixturePolicy()
 	p.Spec.Verification.Checks = []api.Check{{Name: "inherited"}}
 	p.Spec.Verification.Timeout = "20m"
@@ -184,12 +184,12 @@ func TestVerificationPolicyOverride(t *testing.T) {
 	c := verificationFixture(t, p, b)
 	v := &api.Verification{ObjectMeta: metadata("v"), Spec: api.VerificationSpec{PolicyRef: "p"}}
 	v.Spec.Timeout = "2m"
-	for _, want := range []api.Name{"inherited", "overridden"} {
+	for i, want := range []api.Name{"inherited", "additional"} {
 		var got plan
-		if err := c.resolve(context.Background(), v, &got); err != nil || got.Options.Timeout != "2m" || len(got.Task.Checks) != 1 || got.Task.Checks[0].Name != want {
+		if err := c.resolve(context.Background(), v, &got); err != nil || got.Options.Timeout != "2m" || len(got.Task.Checks) != i+1 || got.Task.Checks[0].Name != "inherited" || got.Task.Checks[i].Name != want {
 			t.Fatal(got, err)
 		}
-		v.Spec.Checks = []api.Check{{Name: "overridden"}}
+		v.Spec.Checks = []api.Check{{Name: "additional"}}
 	}
 }
 
@@ -384,5 +384,40 @@ func TestJobUsesPlannedImage(t *testing.T) {
 		if container.Image != "before:17" {
 			t.Fatal(container.Image)
 		}
+	}
+}
+
+func TestRecheckEnforcesPolicyChecks(t *testing.T) {
+	pol := fixturePolicy()
+	required := api.Check{Name: "orders", TableExists: &api.Table{Table: "public.orders"}}
+	pol.Spec.Verification.Checks = []api.Check{required}
+	b, failed := fixtureCopy("new", 2)
+	failed.Status.Phase = "Failed"
+	old, pass := fixtureCopy("old", 1)
+	c := verificationFixture(t, pol, b, failed, old, pass)
+	ctx := context.Background()
+	for _, ref := range []api.VerificationSpec{{BackupRef: "new"}, {PolicyRef: "p"}} {
+		v := &api.Verification{ObjectMeta: metadata("manual"), Spec: ref}
+		extra := api.Check{Name: "users", TableExists: &api.Table{Table: "public.users"}}
+		for _, checks := range [][]api.Check{nil, {required}, {extra}} {
+			v.Spec.Checks = checks
+			var p plan
+			if err := c.resolve(ctx, v, &p); err != nil || p.Task.BackupUID != "new" || len(p.Task.Checks) == 0 || !equal(p.Task.Checks[0], required) {
+				t.Fatal(err, p.Task.Checks)
+			}
+			if len(checks) > 0 && checks[0].Name == "users" && len(p.Task.Checks) != 2 {
+				t.Fatal("extra check lost")
+			}
+		}
+		extra.Name = required.Name
+		v.Spec.Checks = []api.Check{extra}
+		if err := c.resolve(ctx, v, &plan{}); err == nil || err.Error() != "PolicyCheckConflict" {
+			t.Fatal(err)
+		}
+	}
+	r := &api.Restore{ObjectMeta: metadata("restore"), Spec: api.RestoreSpec{PolicyRef: "p"}}
+	var p plan
+	if err := c.resolve(ctx, r, &p); err != nil || p.Task.BackupUID != "old" {
+		t.Fatal(err, p.Task.BackupUID)
 	}
 }

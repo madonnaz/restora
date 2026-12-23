@@ -95,7 +95,7 @@ func (c *Controller) cleanup(ctx context.Context, p *api.BackupPolicy, bs []api.
 	selectionMu.Lock()
 	defer selectionMu.Unlock()
 	r := p.Spec.Retention
-	disabled := r == nil || r.Enabled != nil && !*r.Enabled || p.Spec.Source.ExistingBackups != nil
+	disabled := r == nil || r.Enabled == nil || !*r.Enabled || p.Spec.Source.ExistingBackups != nil
 	set := func(value, reason string) {
 		condition(&p.Status.CommonStatus, p.Generation, "RetentionHealthy", value, reason)
 	}
@@ -130,7 +130,7 @@ func (c *Controller) cleanup(ctx context.Context, p *api.BackupPolicy, bs []api.
 				set("False", "RetentionFailed")
 				return nil
 			}
-			cancel := disabled || p.Spec.Suspend || r.DryRun || p.Status.Retention == nil || p.Status.Retention.ObservedGeneration != p.Generation || failed && (r.SuspendOnVerificationFailure == nil || *r.SuspendOnVerificationFailure)
+			cancel := disabled || p.Spec.Suspend || r.DryRun == nil || *r.DryRun || p.Status.Retention == nil || p.Status.Retention.ObservedGeneration != p.Generation || failed && (r.SuspendOnVerificationFailure == nil || *r.SuspendOnVerificationFailure)
 			for _, b := range pending {
 				until := b.Annotations["restora.sh/pinned-until"]
 				ts, err := time.Parse(time.RFC3339, until)

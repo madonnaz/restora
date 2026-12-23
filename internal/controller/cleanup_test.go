@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"k8s.io/utils/ptr"
 	"testing"
 	"time"
 
@@ -24,7 +25,7 @@ func TestCleanupReservations(t *testing.T) {
 		}
 	}
 	limit := int32(1)
-	p := &api.BackupPolicy{ObjectMeta: m.ObjectMeta{Name: "policy", Namespace: "test", UID: "policy-uid", Generation: 1}, Spec: api.BackupPolicySpec{Storage: api.Storage{S3: &api.S3{Bucket: "bucket"}}, Retention: &api.Retention{DryRun: true, KeepLast: 1, MaxDeletesPerRun: &limit}}}
+	p := &api.BackupPolicy{ObjectMeta: m.ObjectMeta{Name: "policy", Namespace: "test", UID: "policy-uid", Generation: 1}, Spec: api.BackupPolicySpec{Storage: api.Storage{S3: &api.S3{Bucket: "bucket"}}, Retention: &api.Retention{Enabled: ptr.To(true), KeepLast: 1, MaxDeletesPerRun: &limit}}}
 	builder := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&api.Backup{}).WithObjects(p)
 	for i := range 6 {
 		id := fmt.Sprintf("b%d", i)
@@ -67,7 +68,7 @@ func TestCleanupReservations(t *testing.T) {
 	if s := p.Status.Retention; s == nil || s.PlannedDeletes != 1 || s.ProtectedBackups != 4 || s.DeletionCandidates != 2 || s.ReclaimableBytes != 84 {
 		t.Fatalf("dry run %+v", s)
 	}
-	p.Spec.Retention.DryRun = false
+	p.Spec.Retention.DryRun = ptr.To(false)
 	if err := c.Update(ctx, p); err != nil {
 		t.Fatal(err)
 	}

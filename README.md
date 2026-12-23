@@ -117,7 +117,7 @@ After configuring [managed storage and the payments policy](examples/README.md#m
 bin/restora backup -n backups --policy payments --wait-verified
 bin/restora list -n backups --policy payments
 bin/restora restore -n backups --policy payments --latest-verified \
-  --target-url-secret recovery --wait
+  --target-url-secret recovery-db --wait
 ```
 
 Inspect `lastBackupAttempt`, `lastSuccessfulBackup`, `lastVerificationAttempt` and `lastVerifiedBackup` in the policy status separately. Review the selected Verification for checks and restore time. For recovery without Kubernetes, see the [standalone example](test/standalone/run.sh). Native backup and recovery require matching PostgreSQL client tools.
@@ -125,7 +125,7 @@ Inspect `lastBackupAttempt`, `lastSuccessfulBackup`, `lastVerificationAttempt` a
 ## Boundaries
 
 - Permanent recovery is for trusted checksum-verified custom archives. Owners and ACLs are excluded. Investigate an unknown restore outcome before making another attempt.
-- Use bucket lifecycle rules or enable managed retention explicitly. Start with `retention.dryRun: true`. A partial deletion can leave a copy quarantined as `PruneFailed`. Inspect the remaining objects manually. A pin cannot undo a deletion already in progress. For unversioned objects, prune reads the protected copies to verify their checksums before deleting candidates. Budget for those reads.
+- Use bucket lifecycle rules or enable managed retention explicitly. Deletion requires both `retention.enabled: true` and `retention.dryRun: false`. Omit `dryRun` to preview. Upgrade CRDs before the operator and review existing policies before allowing deletion. A partial deletion can leave a copy quarantined as `PruneFailed`. Inspect the remaining objects manually. A pin cannot undo a deletion already in progress. For unversioned objects, prune reads the protected copies to verify their checksums before deleting candidates. Budget for those reads.
 - If a standalone check times out after resolving a managed manifest, Restora attempts to write a failure report. A process crash or storage outage can leave the S3 catalog stale. Recheck the copy before recovery if the last operation was interrupted. Kubernetes status and S3 reports are separate records.
 - External policies may recheck an unchanged artifact even with `skipAlreadyVerified`. Cluster sandbox credentials injected by workload identity webhooks may require additional configuration. Test these integrations before rollout.
 

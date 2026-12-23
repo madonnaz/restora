@@ -152,8 +152,12 @@ spec:
                     minimum: 0
                     type: integer
                   dryRun:
+                    default: true
+                    description: Omission always previews the plan, including for
+                      previously stored policies.
                     type: boolean
                   enabled:
+                    default: false
                     type: boolean
                   keepLast:
                     format: int32

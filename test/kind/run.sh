@@ -128,8 +128,19 @@ sed -e 's/external-s3/test-storage/' -e 's/namespace: backups/namespace: default
 sleep 2
 kubectl apply -f "$work/external.yaml"
 kubectl wait --for=condition=Ready bp/legacy-payments --timeout=120s
+previous=$(kubectl get bp smoke -o jsonpath='{.status.lastVerifiedBackup.name}')
 bin/restora backup --policy smoke --wait-verified --timeout 2m
-kubectl patch bp smoke --type=merge -p '{"spec":{"retention":{"enabled":true,"dryRun":true,"keepLast":1,"keepLastVerified":1}}}'
+latest=$(kubectl get bp smoke -o jsonpath='{.status.lastSuccessfulBackup.name}')
+[[ -n "$latest" && -n "$previous" && "$latest" != "$previous" ]]
+# A manual recheck must execute the policy assertions even for a named backup.
+kubectl patch bp smoke --type=json -p='[{"op":"replace","path":"/spec/verification/checks/0/rowCount/min","value":1001}]'
+if bin/restora verify --backup "$latest" --wait --timeout 90s; then exit 1; fi
+kubectl wait --for=jsonpath='{.status.verification.phase}'=Failed "bk/$latest" --timeout=45s
+kubectl wait --for=jsonpath='{.status.lastVerifiedBackup.name}'="$previous" bp/smoke --timeout=45s
+kubectl patch bp smoke --type=json -p='[{"op":"replace","path":"/spec/verification/checks/0/rowCount/min","value":1000}]'
+bin/restora verify --backup "$latest" --wait --timeout 90s
+kubectl wait --for=jsonpath='{.status.lastVerifiedBackup.name}'="$latest" bp/smoke --timeout=45s
+kubectl patch bp smoke --type=merge -p '{"spec":{"retention":{"enabled":true,"keepLast":1,"keepLastVerified":1}}}'
 kubectl wait --for=jsonpath='{.status.retention.plannedDeletes}'=1 bp/smoke --timeout=45s
 [[ $(mc ls -r local/backups/smoke | grep -c backup.dump) == 2 ]]
 kubectl patch bp smoke --type=merge -p '{"spec":{"retention":{"dryRun":false}}}'

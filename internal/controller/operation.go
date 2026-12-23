@@ -135,8 +135,31 @@ func (c *Controller) resolve(ctx context.Context, o client.Object, p *plan) erro
 		}
 		return nil
 	}
-	if backup == "" && t.Operation == "verify" && spec.Verification != nil {
-		p.Options = options(options(c.Config.Defaults[group], spec.Verification.VerificationOptions), settings)
+	if t.Operation == "verify" && spec.Verification != nil {
+		// Both policyRef and backupRef must run the policy checks. A manual
+		// request can add checks, but cannot replace one with a weaker assertion.
+		required := spec.Verification.VerificationOptions
+		p.Options = options(options(c.Config.Defaults[group], required), settings)
+		if len(required.Checks) > 0 && len(settings.Checks) > 0 {
+			byName := make(map[api.Name]api.Check, len(required.Checks))
+			for _, check := range required.Checks {
+				byName[check.Name] = check
+			}
+			checks := append([]api.Check(nil), required.Checks...)
+			for _, check := range settings.Checks {
+				if original, ok := byName[check.Name]; ok {
+					if !equal(original, check) {
+						return errors.New("PolicyCheckConflict")
+					}
+					continue
+				}
+				checks = append(checks, check)
+			}
+			if len(checks) > 1024 {
+				return errors.New("TooManyChecks")
+			}
+			p.Options.Checks = checks
+		}
 	}
 	if x := spec.Source.ExistingBackups; x != nil {
 		for _, check := range p.Options.Checks {

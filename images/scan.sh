@@ -8,7 +8,7 @@ scan() {
   local name=$1 file=$2 arch digest layout report single
   shift 2
   layout="bin/oci/$name"
-  docker buildx build --platform linux/amd64,linux/arm64 --provenance=false \
+  docker buildx build --no-cache --platform linux/amd64,linux/arm64 --provenance=false \
     --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
     --label "org.opencontainers.image.revision=$GITHUB_SHA" \
     --label "org.opencontainers.image.version=$version" \
@@ -22,6 +22,10 @@ scan() {
     report="bin/reports/$name-$arch.json"
     trivy image --scanners vuln --no-progress --severity HIGH,CRITICAL \
       --format json --output "$report" --input "$single"
+    if [[ "$version" != sha-* ]]; then
+      mkdir -p bin/release
+      trivy image --format cyclonedx --input "$single" --output "bin/release/$name-$arch.cdx.json"
+    fi
     rm -rf "$single"
     jq -e --arg arch "$arch" '.Metadata.ImageConfig.architecture == $arch and (.Results | length > 0)' "$report" >/dev/null
     if ! jq -e '[.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL" and (.FixedVersion // "")!="")] | length == 0' "$report" >/dev/null; then

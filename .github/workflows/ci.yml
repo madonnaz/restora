@@ -24,9 +24,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: Require a stable tag on main and no existing release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash images/version.sh
+          git fetch --no-tags https://github.com/madonnaz/restora.git refs/heads/main
+          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" | jq -se --arg tag "$GITHUB_REF_NAME" 'all(.[][]; .tag_name != $tag)'
       - run: make check
       - run: bash test/monitoring/run.sh
       - run: bash images/chart.sh
@@ -79,6 +89,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: Install Go SBOM generator
+        if: startsWith(github.ref, 'refs/tags/')
+        run: go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0
       - name: Build and verify CLI archives
         run: |
           version=$(bash images/version.sh)
@@ -149,3 +162,53 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           bash images/publish.sh
+      - name: Preserve the published chart, OCI references and image SBOMs
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-inputs-${{ github.sha }}
+          path: bin/release/
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Sign and release
+    needs: [images, cli]
+    if: github.event_name == 'push' && github.repository == 'madonnaz/restora' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: restora-cli-${{ github.sha }}
+          path: bin/dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-inputs-${{ github.sha }}
+          path: bin/release
+      - run: bash release/prepare.sh
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
+      - name: Sign OCI digests and checksums with GitHub OIDC
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          bash release/sign.sh
+      - name: Publish verified release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --title "Restora $GITHUB_REF_NAME" \
+            --notes "Installation and signature verification: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/release/README.md" \
+            bin/assets/*

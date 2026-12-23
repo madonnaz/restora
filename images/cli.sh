@@ -17,6 +17,9 @@ for os in linux darwin windows; do
       -ldflags "-s -w -X github.com/madonnaz/restora/internal/version.Version=$version" \
       -o "$work/$binary" ./cmd/restora
     name="restora_${version}_${os}_${arch}"
+    if [[ "$version" != sha-* ]]; then
+      cyclonedx-gomod bin -json -std -version "v$version" -output "$out/$name.cdx.json" "$work/$binary"
+    fi
     if [[ "$os" == windows ]]; then
       zip -qj "$work/$name.zip" "$work/$binary" "$work/LICENSE" "$work/README.md"
       mv "$work/$name.zip" "$out/"
@@ -26,8 +29,10 @@ for os in linux darwin windows; do
   done
 done
 cd "$out"
+files=(restora_*.tar.gz restora_*.zip)
+if [[ "$version" != sha-* ]]; then files+=(restora_*.cdx.json); fi
 if command -v sha256sum >/dev/null; then
-  sha256sum restora_*.tar.gz restora_*.zip > SHA256SUMS
+  sha256sum "${files[@]}" > SHA256SUMS
 else
-  shasum -a 256 restora_*.tar.gz restora_*.zip > SHA256SUMS
+  shasum -a 256 "${files[@]}" > SHA256SUMS
 fi

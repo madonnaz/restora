@@ -43,6 +43,8 @@ The community operator exposes Prometheus metrics. Enable `monitoring.enabled` i
 
 ## CLI downloads
 
+For tagged builds, see [GitHub Releases](https://github.com/madonnaz/restora/releases) and the [installation and signature verification guide](release/README.md). From a trusted release checkout, use `bash install.sh vX.Y.Z` with the exact published tag on Linux or macOS. Each release includes checksums signed with Cosign and CycloneDX SBOMs.
+
 Download the `restora-cli-<commit>` artifact from a [workflow run](https://github.com/madonnaz/restora/actions/workflows/ci.yml). It contains Linux, macOS (Darwin) and Windows archives for AMD64 and ARM64. Extract the artifact and run `sha256sum --check SHA256SUMS` or `shasum -a 256 -c SHA256SUMS` in the archive directory. Extract the archive for your platform and run `restora version`. Artifacts expire after 14 days.
 
 ## Container images
@@ -61,7 +63,7 @@ PostgreSQL runners use Alpine 3.24 packages for the server, clients and contrib 
 
 CI tests PostgreSQL 16, 17, 18 and Percona recovery on native AMD64 and ARM64 hosts. Before publication, Trivy scans both architectures of all five images. Every database runner must have complete OS and Go reports with zero HIGH or CRITICAL findings, including findings without a fix. PostgreSQL reports must include the matching server and client packages. A failed gate blocks all images and the chart. The operator also blocks publication on fixable CRITICAL findings. CI retains JSON reports for 14 days.
 
-For a specific build, copy the tags from the [workflow summary](https://github.com/madonnaz/restora/actions/workflows/ci.yml). The operator uses `sha-<full-commit>` and the runners use `<version>-sha-<full-commit>`, where the version is the PostgreSQL major or `8.0.36` for Percona. Use matching revisions for the operator and runners.
+For a specific main build, copy the tags from the [workflow summary](https://github.com/madonnaz/restora/actions/workflows/ci.yml). The operator uses `sha-<full-commit>` and the runners use `<version>-sha-<full-commit>`, where the version is the PostgreSQL major or `8.0.36` for Percona. Use matching revisions for the operator and runners.
 
 ## Install from GHCR
 

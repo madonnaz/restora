@@ -37,6 +37,7 @@ check: integration
 	go vet -tags=integration ./...
 	sh charts/restora/template_test.sh
 	bash images/publish_test.sh
+	bash release/test.sh
 
 e2e-kind:
 	bash test/kind/run.sh

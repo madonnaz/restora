@@ -167,7 +167,7 @@ type PerconaVersion struct {
 type ExternalFormat struct {
 	Postgres *DatabaseVersion `json:"postgres,omitempty"`
 	Percona  *PerconaVersion  `json:"percona,omitempty"`
-	// +kubebuilder:validation:Enum=pg_dump_custom;pg_dump_plain;xbstream;xbcloud
+	// +kubebuilder:validation:Enum=pg_dump_custom;pg_dump_plain;mysqldump;xbstream;xbcloud
 	Format string `json:"format"`
 	// +kubebuilder:validation:Enum=gzip
 	Compression string `json:"compression,omitempty"`
@@ -181,8 +181,8 @@ type Checksum struct {
 	Required bool   `json:"required,omitempty"`
 }
 
-// +kubebuilder:validation:XValidation:rule="has(self.postgres)!=has(self.percona) && has(self.percona)==(self.format in ['xbstream','xbcloud'])"
-// +kubebuilder:validation:XValidation:rule="self.format=='pg_dump_plain' || !has(self.compression)"
+// +kubebuilder:validation:XValidation:rule="has(self.postgres)!=has(self.percona) && has(self.percona)==(self.format in ['xbstream','xbcloud','mysqldump'])"
+// +kubebuilder:validation:XValidation:rule="self.format in ['pg_dump_plain','mysqldump'] || !has(self.compression)"
 // +kubebuilder:validation:XValidation:rule="!has(self.minAge) || !has(self.maxAge) || duration(self.minAge)<=duration(self.maxAge)"
 // +kubebuilder:validation:XValidation:rule="self.format!='xbcloud' || self.match.endsWith('.md5')"
 type ExistingBackups struct {
@@ -287,8 +287,8 @@ type BackupSpec struct {
 	ScheduledAt *metav1.Time `json:"scheduledAt,omitempty"`
 }
 
-// +kubebuilder:validation:XValidation:rule="has(self.postgres)!=has(self.percona) && has(self.percona)==(self.format in ['xbstream','xbcloud'])"
-// +kubebuilder:validation:XValidation:rule="self.format=='pg_dump_plain' || !has(self.compression)"
+// +kubebuilder:validation:XValidation:rule="has(self.postgres)!=has(self.percona) && has(self.percona)==(self.format in ['xbstream','xbcloud','mysqldump'])"
+// +kubebuilder:validation:XValidation:rule="self.format in ['pg_dump_plain','mysqldump'] || !has(self.compression)"
 // +kubebuilder:validation:XValidation:rule="self.format!='xbcloud' || self.path.endsWith('.md5')"
 type ArtifactRef struct {
 	ExternalFormat `json:",inline"`

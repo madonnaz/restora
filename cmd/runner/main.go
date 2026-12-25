@@ -49,7 +49,7 @@ func main() {
 		out.Operation = "verify"
 	}
 	ctx := context.Background()
-	if (op == "fetch" || op == "sandbox") && (t.Format == "xbstream" || t.Format == "xbcloud") {
+	if (op == "fetch" || op == "sandbox") && (t.Format == "xbstream" || t.Format == "xbcloud" || t.Format == "mysqldump") {
 		var cancel context.CancelFunc
 		ctx, cancel = percona.Guard(ctx)
 		defer cancel()
@@ -292,8 +292,8 @@ func execute(ctx context.Context, op string, t run.Task, out *run.Outcome) error
 		}()
 		downloadStart := time.Now()
 		sum, err := st.DownloadExternal(ctx, o, t.Format, f)
-		if err == nil && (t.Format == "xbstream" || t.Format == "xbcloud") {
-			out.ComputedOnly = o.SHA256 == ""
+		if err == nil && o.SHA256 == "" {
+			out.ComputedOnly = true
 			out.Artifact.Checksum = &api.Hash{Algorithm: "sha256", Value: sum}
 		}
 		out.DownloadDuration = time.Since(downloadStart).Round(time.Millisecond).String()
@@ -343,7 +343,7 @@ func sandbox(ctx context.Context, t run.Task, out *run.Outcome) (failure error) 
 	if err := offline(); err != nil {
 		return pg.ErrIsolationRequired
 	}
-	if t.Format == "xbstream" || t.Format == "xbcloud" {
+	if t.Format == "xbstream" || t.Format == "xbcloud" || t.Format == "mysqldump" {
 		if t.Input == "" {
 			t.Input = "/work/backup"
 			defer os.Remove(t.Input)
@@ -360,7 +360,12 @@ func sandbox(ctx context.Context, t run.Task, out *run.Outcome) (failure error) 
 		}
 		defer f.Close()
 		start := time.Now()
-		box, err := percona.Start(ctx, f, &out.Stage)
+		var box *percona.Sandbox
+		if t.Format == "mysqldump" {
+			box, err = percona.StartLogical(ctx, f, t.Compression, &out.Stage)
+		} else {
+			box, err = percona.Start(ctx, f, &out.Stage)
+		}
 		out.RestoreDuration = time.Since(start).Round(time.Millisecond).String()
 		if err != nil {
 			out.Reason = "PerconaRestoreFailed"
@@ -427,6 +432,7 @@ func runChecks(ctx context.Context, t run.Task, out *run.Outcome, box checks.Que
 	if err = convert(t.Checks, &rules); err != nil {
 		return err
 	}
+	out.ChecksDigest = checks.Digest(rules)
 	checksStart := time.Now()
 	result := checks.Run(ctx, box, rules, checks.Options{Timeout: scheduler.Duration(t.CheckTimeout, 30*time.Second), BackupTime: t.Started, VerificationTime: verificationTime})
 	out.ChecksDuration = time.Since(checksStart).Round(time.Millisecond).String()

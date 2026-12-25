@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/madonnaz/restora/pkg/checks"
 	"github.com/madonnaz/restora/pkg/engine/postgres"
 	"github.com/madonnaz/restora/pkg/manifest"
 	"github.com/madonnaz/restora/pkg/storage/s3"
@@ -33,6 +34,9 @@ func TestParse(t *testing.T) {
 		}
 	}
 	for _, line := range []string{
+		"restore --latest-verified --from s3://bucket/db/ --target-url-env DB_TEST --checks=",
+		"restore --latest-verified --from s3://bucket/db/ --target-url-env DB_TEST --policy-uid=",
+		"verify --from s3://bucket/archive --postgres-version 17 --sha256=",
 		"backup --source-url-env MISSING --to s3://bucket/db/",
 		"verify --from s3://bucket/archive",
 		"verify --from s3://bucket/archive --postgres-version 13",
@@ -76,13 +80,19 @@ func TestChecks(t *testing.T) {
 		valid bool
 	}{
 		{"- name: users\n  tableExists: {table: public.users}", true},
+		{"- name: users\n  tableExists: {table: public.users}\n---\n- name: orders\n  tableExists: {table: public.orders}", false},
+		{"- name: size\n  databaseSize: {min: 1024Mi}", true},
+		{"- name: size\n  databaseSize: {min: garbage}", false},
 		{"- name: users\n  invalid: {}", false},
 		{"- name: recent\n  dataFreshness: {relativeTo: BackupTime}", false},
 	} {
 		if err := os.WriteFile(name, []byte(tc.body), 0600); err != nil {
 			t.Fatal(err)
 		}
-		_, err := parse(base)
+		o, err := parse(base)
+		if err == nil && strings.Contains(tc.body, "1024Mi") && o.checks[0].DatabaseSize.Min != "1Gi" {
+			t.Fatal(o.checks)
+		}
 		if (err == nil) != tc.valid {
 			t.Fatal(tc.body, err)
 		}
@@ -98,11 +108,13 @@ func TestSandboxResult(t *testing.T) {
 		valid  bool
 	}{
 		{success, nil, 0, true},
+		{strings.Replace(success, "{", `{"checksDigest":"wrong",`, 1), nil, 0, false},
+		{strings.Replace(success, "{", `{"checksDigest":"`+checks.Digest(nil)+`",`, 1), nil, 0, true},
 		{success, nil, 1, false},
 		{success, errDocker, 0, false},
 		{"private stderr", errDocker, 0, false},
 	} {
-		r, b := sandboxResult([]byte(tc.data), tc.err, tc.checks)
+		r, b := sandboxResult([]byte(tc.data), tc.err, make([]checks.Check, tc.checks))
 		if r.Success != tc.valid || strings.Contains(string(b), "private stderr") || r.Validate() != nil {
 			t.Errorf("%+v => %s", tc, b)
 		}
@@ -208,5 +220,45 @@ func TestManagedFailureReceipt(t *testing.T) {
 				t.Fatalf("wrong failure receipt: %+v", v)
 			}
 		})
+	}
+}
+
+func TestReadOnlyPreviews(t *testing.T) {
+	for _, args := range []string{
+		"restore --plan --from s3://backups/managed/ --latest-verified",
+		"restore --plan --from s3://backups/db/manifest.json",
+		"doctor --from s3://backups/db/manifest.json --deep",
+		"doctor --from s3://backups/ --match *.sql.gz --min-age 5m --max-age 24h --format mysqldump --compression gzip --runner-image local",
+		"verify --from s3://backups/db.sql --format mysqldump --runner-image local",
+	} {
+		o, err := parse(strings.Fields(args))
+		if err != nil || !o.cfg.ReadOnly {
+			t.Fatal(args, err)
+		}
+	}
+	for _, args := range []string{
+		"restore --plan --from s3://backups/db/manifest.json --yes",
+		"restore --from s3://backups/db/manifest.json",
+		"doctor --from s3://backups/db/manifest.json --min-age 1h",
+		"doctor --from s3://backups/db/ --match *.sql --min-age 2h --max-age 1h --postgres-version 17",
+		"verify --from s3://backups/db.sql --format mysqldump --postgres-version 17 --runner-image local",
+		"verify --from s3://backups/db.sql --format mysqldump",
+		"verify --from s3://backups/db.sql --format mysqldump --runner-image local --compression zstd",
+	} {
+		if _, err := parse(strings.Fields(args)); err == nil {
+			t.Fatal(args)
+		}
+	}
+}
+
+func TestArchiveMagic(t *testing.T) {
+	var h header
+	h.Write([]byte("XBS"))
+	h.Write([]byte("TCK01ignored"))
+	if len(h) != 8 || !(options{format: "xbcloud"}).matches(h) || (options{format: "pg_dump_custom"}).matches(h) {
+		t.Fatal(h)
+	}
+	if (options{format: "mysqldump", compression: "gzip"}).matches(header("SELECT 1")) {
+		t.Fatal("plain SQL passed as gzip")
 	}
 }

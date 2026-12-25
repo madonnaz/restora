@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -25,8 +26,9 @@ import (
 )
 
 type options struct {
+	verification, input                                                    string
 	command, policy, backup, kube, context, namespace, output, target, key string
-	wait, verified, yes, latest                                            bool
+	plan, wait, verified, yes, latest                                      bool
 	timeout                                                                time.Duration
 }
 
@@ -46,21 +48,44 @@ func parse(args []string) (options, error) {
 	f.StringVar(&o.context, "context", "", "kubeconfig context")
 	f.StringVar(&o.namespace, "namespace", "", "namespace")
 	f.StringVar(&o.namespace, "n", "", "namespace")
-	f.StringVar(&o.output, "output", "table", "table or json")
+	if o.command == "report" {
+		f.StringVar(&o.output, "format", "html", "html or json")
+		f.StringVar(&o.verification, "verification", "", "Verification name")
+		f.StringVar(&o.input, "input", "", "standalone or Kubernetes verification JSON")
+		f.BoolVar(&o.latest, "latest", false, "latest attempt")
+	} else {
+		f.StringVar(&o.output, "output", "table", "table or json")
+	}
 	f.DurationVar(&o.timeout, "timeout", 2*time.Hour, "client timeout")
 	switch o.command {
 	case "backup":
 		f.BoolVar(&o.verified, "wait-verified", false, "wait for this backup to be verified")
 	case "restore":
+		f.BoolVar(&o.plan, "plan", false, "preview latest verified backup")
 		f.BoolVar(&o.yes, "yes", false, "confirm restore")
 		f.BoolVar(&o.latest, "latest-verified", false, "restore newest verified backup")
 		f.StringVar(&o.target, "target-url-secret", "", "target Secret")
 		f.StringVar(&o.key, "target-url-key", "DATABASE_URL", "target Secret key")
-	case "verify", "list":
+	case "verify", "list", "report", "doctor":
 	default:
 		return o, fmt.Errorf("unknown command")
 	}
-	if o.command != "list" {
+	if o.command == "report" {
+		if f.Parse(args[1:]) != nil || f.NArg() != 0 || o.timeout <= 0 || o.output != "html" && o.output != "json" {
+			return o, fmt.Errorf("%s", reportUsage)
+		}
+		sources := 0
+		for _, selected := range []bool{o.latest, o.input != "", o.verification != ""} {
+			if selected {
+				sources++
+			}
+		}
+		if sources != 1 || (o.policy != "" && !o.latest) || (o.input != "" && (o.namespace != "" || o.context != "" || o.kube != "")) {
+			return o, fmt.Errorf("%s", reportUsage)
+		}
+		return o, nil
+	}
+	if o.command != "list" && o.command != "doctor" {
 		f.BoolVar(&o.wait, "wait", false, "wait until completion")
 	}
 	if err := f.Parse(args[1:]); err != nil || f.NArg() != 0 || o.timeout <= 0 || o.wait && o.verified || o.output != "table" && o.output != "json" {
@@ -69,17 +94,27 @@ func parse(args []string) (options, error) {
 	if (o.policy == "") == (o.backup == "") {
 		return o, fmt.Errorf("specify one of --policy or --backup")
 	}
-	if o.command == "restore" && (!o.latest || o.target == "" || o.key == "") {
+	if o.plan && (o.yes || o.wait) {
+		return o, fmt.Errorf("plan cannot execute a restore")
+	}
+	if o.command == "restore" && !o.plan && (!o.latest || o.target == "" || o.key == "") {
 		return o, fmt.Errorf("restore requires --latest-verified and --target-url-secret")
 	}
 	return o, nil
 }
 
 func Execute(ctx context.Context, args []string) int {
+	if len(args) == 2 && args[0] == "report" && (args[1] == "--help" || args[1] == "-h") {
+		fmt.Println(reportUsage)
+		return 0
+	}
 	o, err := parse(args)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
+	}
+	if o.input != "" {
+		return offlineReport(o.input, o.output)
 	}
 	rules := clientcmd.NewDefaultClientConfigLoadingRules()
 	rules.ExplicitPath = o.kube
@@ -106,9 +141,12 @@ func Execute(ctx context.Context, args []string) int {
 }
 
 func fail(code int, msg string) int { fmt.Fprintln(os.Stderr, msg); return code }
+func requestTimedOut(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || apierrors.IsTimeout(err) || apierrors.IsServerTimeout(err)
+}
 func apiError(ctx context.Context, err error) int {
 	switch {
-	case ctx.Err() != nil || apierrors.IsTimeout(err):
+	case requestTimedOut(ctx, err):
 		return fail(4, "Kubernetes operation timed out")
 	case apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err):
 		return fail(1, "Kubernetes access denied")
@@ -173,7 +211,7 @@ func (o options) print(w io.Writer, rows []row) error {
 		}
 	}
 	if o.output == "json" {
-		if o.command != "list" {
+		if o.command != "list" && o.command != "doctor" {
 			return json.NewEncoder(w).Encode(rows[0])
 		}
 		return json.NewEncoder(w).Encode(rows)
@@ -208,6 +246,12 @@ func (o options) list(ctx context.Context, c client.Client, out io.Writer) int {
 }
 
 func (o options) run(ctx context.Context, c client.Client, in io.Reader, out io.Writer) int {
+	if o.command == "report" {
+		return o.report(ctx, c, out)
+	}
+	if o.command == "doctor" || o.plan {
+		return o.preview(ctx, c, out)
+	}
 	if o.command == "list" {
 		return o.list(ctx, c, out)
 	}

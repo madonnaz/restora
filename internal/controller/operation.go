@@ -93,7 +93,10 @@ func (c *Controller) resolve(ctx context.Context, o client.Object, p *plan) erro
 	}
 	var b api.Backup
 	if backup != "" {
-		if err := c.Get(ctx, key(o, string(backup)), &b); err != nil {
+		if err := c.direct().Get(ctx, key(o, string(backup)), &b); err != nil {
+			if !ae.IsNotFound(err) {
+				return err
+			}
 			return errors.New("BackupNotFound")
 		}
 		if u := o.GetLabels()["restora.sh/backup-uid"]; u != "" && u != string(b.UID) {
@@ -102,7 +105,13 @@ func (c *Controller) resolve(ctx context.Context, o client.Object, p *plan) erro
 		policy = b.Spec.PolicyRef
 	}
 	var pol api.BackupPolicy
-	if err := c.Get(ctx, key(o, string(policy)), &pol); err != nil {
+	if err := c.direct().Get(ctx, key(o, string(policy)), &pol); err != nil {
+		if !ae.IsNotFound(err) {
+			return err
+		}
+		return errors.New("PolicyNotFound")
+	}
+	if pol.DeletionTimestamp != nil {
 		return errors.New("PolicyNotFound")
 	}
 	if id := o.GetLabels()["restora.sh/policy-uid"]; id != "" && id != string(pol.UID) {
@@ -182,7 +191,7 @@ func (c *Controller) resolve(ctx context.Context, o client.Object, p *plan) erro
 	var latest map[string]*api.Verification
 	if target != nil {
 		var checks api.VerificationList
-		if err := c.List(ctx, &checks, client.InNamespace(o.GetNamespace())); err != nil {
+		if err := c.direct().List(ctx, &checks, client.InNamespace(o.GetNamespace())); err != nil {
 			return err
 		}
 		latest = completedChecks(checks.Items, t.PolicyUID)
@@ -193,7 +202,7 @@ func (c *Controller) resolve(ctx context.Context, o client.Object, p *plan) erro
 			b.Status.Verification = nil
 			if v != nil {
 				phase := "Failed"
-				if matchesVerification(&b, v) {
+				if matchesVerification(&b, v) && v.DeletionTimestamp == nil {
 					phase = "Succeeded"
 				}
 				b.Status.Verification = &api.BackupVerification{Phase: phase, Ref: v.Name}
@@ -202,17 +211,17 @@ func (c *Controller) resolve(ctx context.Context, o client.Object, p *plan) erro
 	}
 	if backup == "" {
 		var list api.BackupList
-		if err := c.List(ctx, &list, client.InNamespace(o.GetNamespace())); err != nil {
+		if err := c.direct().List(ctx, &list, client.InNamespace(o.GetNamespace())); err != nil {
 			return err
 		}
 		for i := range list.Items {
 			x := &list.Items[i]
-			if unavailable(x) || x.Status.PolicyUID != t.PolicyUID || x.Status.Phase != "Succeeded" || x.Status.StartedAt == nil || x.Status.Artifact == nil {
+			if x.DeletionTimestamp != nil || unavailable(x) || x.Status.PolicyUID != t.PolicyUID || x.Status.Phase != "Succeeded" || x.Status.StartedAt == nil || x.Status.Artifact == nil {
 				continue
 			}
 			if target != nil {
 				v := latest[string(x.UID)]
-				if !matchesVerification(x, v) {
+				if !matchesVerification(x, v) || v.DeletionTimestamp != nil {
 					continue
 				}
 				x.Status.Verification = &api.BackupVerification{Phase: "Succeeded", Ref: v.Name}
@@ -226,7 +235,7 @@ func (c *Controller) resolve(ctx context.Context, o client.Object, p *plan) erro
 		return errors.New("NoVerifiedBackup")
 	}
 	a := b.Status.Artifact
-	if unavailable(&b) || b.Status.Phase != "Succeeded" || b.Status.PolicyUID != t.PolicyUID || a == nil || a.Checksum == nil || b.Status.Engine == nil {
+	if b.DeletionTimestamp != nil || unavailable(&b) || b.Status.Phase != "Succeeded" || b.Status.PolicyUID != t.PolicyUID || a == nil || a.Checksum == nil || b.Status.Engine == nil {
 		return errors.New("NoMatchingArtifact")
 	}
 	if t.Prefix != "" {
@@ -243,6 +252,11 @@ func (c *Controller) resolve(ctx context.Context, o client.Object, p *plan) erro
 	t.Format = a.Format
 	t.Major = b.Status.Engine.MajorVersion
 	p.Snapshot = snapshot(&b)
+	if v := latest[string(b.UID)]; target != nil && matchesVerification(&b, v) && v.DeletionTimestamp == nil {
+		p.Snapshot.RestoreDuration = v.Status.RestoreDuration
+		p.Snapshot.Checks = v.Status.Summary
+		p.Snapshot.VerifiedAt = v.Status.CompletedAt
+	}
 	if target != nil && spec.Source.Postgres != nil {
 		src := spec.Source.Postgres
 		if src.Auth.URLSecretRef != nil && target.Auth.URLSecretRef != nil && src.Auth.URLSecretRef.Name == target.Auth.URLSecretRef.Name || src.Host != "" && src.Host == target.Host && src.Database == target.Database {
@@ -508,7 +522,9 @@ func (c *Controller) externalEngine(t *run.Task, f api.ExternalFormat, opts api.
 		t.Major = string(f.Postgres.Version)
 		return nil
 	}
-	if t.Operation != "verify" || f.Postgres != nil || f.Percona.Version != "8.0.36" || (f.Format != "xbstream" && f.Format != "xbcloud") || f.Compression != "" {
+	physical := (f.Format == "xbstream" || f.Format == "xbcloud") && f.Compression == ""
+	logical := f.Format == "mysqldump" && (f.Compression == "" || f.Compression == "gzip")
+	if t.Operation != "verify" || f.Postgres != nil || f.Percona.Version != "8.0.36" || !(physical || logical) {
 		return errors.New("InvalidSource")
 	}
 	if c.Config.Runners.Percona == "" {
@@ -521,4 +537,12 @@ func (c *Controller) externalEngine(t *run.Task, f api.ExternalFormat, opts api.
 	}
 	t.Major = "percona"
 	return nil
+}
+
+// PreviewRestore uses the same evidence and retention checks as reconciliation.
+// It does not persist the plan or expose the task's credentials.
+func PreviewRestore(ctx context.Context, c client.Client, r *api.Restore) (*api.Snapshot, error) {
+	var p plan
+	err := (&Controller{Client: c}).resolve(ctx, r, &p)
+	return p.Snapshot, err
 }

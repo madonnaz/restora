@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.2.0
+
+Upgrade the CRDs before upgrading the operator and use matching runner images. Jobs with data checks must report the digest of the executed rules. MySQL support remains experimental and covers verification only.
+
+- Preview managed recovery with `restore --plan`. Diagnose Kubernetes readiness or preview S3 selection and check local prerequisites with `doctor`.
+- Export versioned JSON verification reports and render them offline.
+- Verify single-database MySQL SQL and gzip dumps in the opt-in Percona runner.
+- Export offline HTML reports for Kubernetes Verification objects and standalone verification receipts. Standalone verification can also write HTML directly.
+- Reject ambiguous checks files and mismatched runner results. Run logical MySQL checks under a separate read-only account.
+
 ## v0.1.0
 
 ### First release

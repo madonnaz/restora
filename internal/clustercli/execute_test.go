@@ -114,3 +114,20 @@ func TestUnavailableBackup(t *testing.T) {
 		})
 	}
 }
+
+func TestPreviewGuards(t *testing.T) {
+	for _, args := range []string{"restore --policy p --plan --yes", "restore --policy p --plan --wait", "doctor --policy p --wait"} {
+		if _, err := parse(strings.Fields(args)); err == nil {
+			t.Fatal(args)
+		}
+	}
+	p := &api.BackupPolicy{ObjectMeta: metav1.ObjectMeta{Name: "p", Generation: 2}}
+	p.Status.ObservedGeneration = 1
+	p.Status.Conditions = []metav1.Condition{{Type: "Ready", Status: "True"}}
+	c := testClient(t, p)
+	var output strings.Builder
+	o := options{command: "doctor", policy: "p", output: "json"}
+	if o.run(context.Background(), c, nil, &output) == 0 || !strings.Contains(output.String(), "Outdated") {
+		t.Fatal(output.String())
+	}
+}

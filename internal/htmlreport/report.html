@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Restora · {{.Name}} · {{.Phase}}</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f7f6;color:#122239;font:15px/1.55 system-ui,sans-serif}
+main{width:min(92%,760px);margin:36px auto}header,section,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:20px}b{font-size:23px;letter-spacing:-.7px}b span{color:#ed490c}
+small,footer{color:#526379;font-size:13px}article{padding:clamp(16px,4vw,30px);margin-bottom:16px;background:white;border-radius:14px;border:1px solid #dfe4ea}
+.hero{background:#122239;color:white;border:0}.hero small{color:#bfcddd}h1,h2{margin:0;font-size:20px;letter-spacing:-.4px}h2{font-size:17px;margin-bottom:12px}
+code,.label{font:13px/1.65 ui-monospace,monospace;overflow-wrap:anywhere;white-space:pre-wrap;unicode-bidi:isolate}p{overflow-wrap:anywhere}
+.label{display:block;color:#ff986a;margin:15px 0 5px}strong{font-size:14px;color:#795819;background:#fff2cf;padding:4px 10px;border-radius:6px}
+.Succeeded,.Passed{background:#dcfaec;color:#08613e}.Failed,.Skipped{background:#ffe5df;color:#992c21}
+.line{padding:10px 0;border-top:1px solid #e1e6eb}.line code{max-width:100%}.hero .line{border-color:#37465b;margin-top:16px;padding-bottom:0}
+.summary{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;margin:12px 0 20px}
+.detail{margin:0 0 10px;color:#526379;font-size:13px}.line,.detail{break-inside:avoid}
+@media print{body{background:white}main{width:100%;margin:0}.hero,.hero small,.label{background:white;color:#122239}.hero{border:1px solid #aaa}strong{border:1px solid currentColor}}
+</style></head>
+<body><main><header><b><span>✓</span> Restora</b><small>Verification report</small></header>
+<article class="hero"><section><h1>Backup verification</h1><strong class="{{.Phase}}">{{.Phase}}</strong></section>
+<span class="label">{{.Name}}</span><code>{{if .Location}}{{.Location}}{{else}}No artifact recorded{{end}}</code>
+{{if .Reason}}<p>Reason · <code>{{.Reason}}</code></p>{{end}}
+{{if .Advice}}<p>{{.Advice}}</p>{{end}}
+{{if .ChecksDigest}}<p>Executed checks · <code>{{.ChecksDigest}}</code></p>{{end}}
+<div class="line"><small>{{.Format}} {{if .Scope}}· Scope: {{.Scope}}{{end}}</small>{{if .Duration}}<code>Total {{.Duration}}</code>{{end}}</div></article>
+<article><h2>Execution</h2>
+{{if .Started}}<div class="line">Started <code>{{.Started}}</code></div>{{end}}
+{{if .Finished}}<div class="line">Completed <code>{{.Finished}}</code></div>{{end}}
+{{if .Stage}}<div class="line">Recorded stage <code>{{.Stage}}</code></div>{{end}}
+{{if .Sandbox}}<div class="line">Sandbox <code>{{.Sandbox}}</code></div>{{end}}
+{{if .Download}}<div class="line">Download <code>{{.Download}}</code></div>{{end}}
+<div class="line">Checksum <code>{{if .Checksum}}{{.Checksum}}{{else}}Not reported{{end}}</code></div>
+{{if .Restore}}<div class="line">Database restore <code>{{.Restore}}</code></div>{{end}}
+{{if .Checks}}<div class="line">Data checks <code>{{.Checks}}</code></div>{{end}}</article>
+<article><h2>Data checks</h2>
+{{with .Summary}}{{if .Total}}<div class="summary"><span>{{.Passed}} passed</span><span>{{.Failed}} failed</span><span>{{.Warnings}} warnings</span><span>{{.Skipped}} skipped</span></div>{{else}}No data checks ran.{{end}}{{else}}No check summary available.{{end}}
+{{range .Results}}<div class="line"><code>{{.Name}}</code><strong class="{{.Status}}">{{.Status}}</strong></div>
+<p class="detail">{{if .Expected}}Expected <code>{{.Expected}}</code> {{end}}{{if .Actual}} · Actual <code>{{.Actual}}</code>{{end}} {{.Reason}}</p>{{end}}
+{{if .Truncated}}<p>Some check details are unavailable. See the summary for totals.</p>{{end}}</article>
+{{if or .Modified .Digest .VersionID .Previous}}<article><h2>Artifact details</h2>
+{{if .Age}}<div class="line">Object age at start <code>{{.Age}}</code></div>{{end}}
+{{if .Modified}}<div class="line">Last modified <code>{{.Modified}}</code></div>{{end}}
+{{if .VersionID}}<div class="line">Object version <code>{{.VersionID}}</code></div>{{end}}
+{{if .Digest}}<div class="line">Recorded digest <code>{{.Digest}}</code></div>{{end}}
+{{if .Previous}}<div class="line">Last verified copy at export <code>{{.Previous}}</code></div>{{end}}</article>{{end}}
+{{if or (eq .Format "pg_dump_plain") (eq .Format "pg_dump_custom")}}<p class="detail">This test covers the logical dump and the checks shown above. PostgreSQL owners, grants, application access and point-in-time recovery remain unverified.{{if eq .Format "pg_dump_plain"}} Permanent recovery through Restora requires a trusted custom archive.{{end}}</p>{{end}}
+<footer>Restora · This snapshot may contain sensitive storage paths and check values. Review before sharing.</footer></main></body></html>

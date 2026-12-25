@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -244,5 +245,24 @@ func TestInspectRejectsDifferentStartOffset(t *testing.T) {
 	}
 	if err = cfg.inspectArchive(t.Context(), f); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSanitizedDiagnostics(t *testing.T) {
+	if message := os.Getenv("RESTORA_DIAGNOSTIC_FIXTURE"); message != "" {
+		_, _ = os.Stderr.WriteString(message)
+		os.Exit(1)
+	}
+	for message, want := range map[string]string{
+		`ERROR: extension "private_name" is not available`: "MissingExtension",
+		`ERROR: role "private_name" does not exist`:        "MissingRole",
+		`ERROR: permission denied for table private_name`:  "PermissionDenied",
+		`unexpected error: private_name`:                   "RestoreFailed",
+	} {
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestSanitizedDiagnostics$")
+		cmd.Env = append(os.Environ(), "RESTORA_DIAGNOSTIC_FIXTURE="+message)
+		if got := Reason(run(cmd, nil, nil, "RestoreFailed")); got != want {
+			t.Errorf("%s != %s", got, want)
+		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 const MaxBytes = 3 * 1024
 
 type Result struct {
+	ChecksDigest    string   `json:"checksDigest,omitempty"`
 	Version         int      `json:"version"`
 	Operation       string   `json:"operation"`
 	Success         bool     `json:"success"`

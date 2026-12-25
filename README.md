@@ -13,7 +13,7 @@ The Kubernetes API is `restora.sh/v1alpha1`. Build locally or use [container ima
 
 [Configuration examples](examples/README.md) · [Helm chart](charts/restora/README.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
-Experimental [Percona Server for MySQL verification](examples/percona.md) uses a separate, opt-in runner for full, compressed XtraBackup 8.0 copies. The published PostgreSQL images do not include Percona tools.
+Experimental [Percona Server for MySQL verification](examples/percona.md) uses a separate, opt-in runner for full, compressed XtraBackup 8.0 copies and [single-database MySQL SQL dumps](examples/mysql.md). The published PostgreSQL images do not include Percona tools.
 
 ## Where to start
 
@@ -52,6 +52,54 @@ bin/restora verify --from s3://example-bucket/payments/backup.sql.gz \
 
 For scheduled checks, adapt the [existing backup policy](examples/existing-postgres.yaml). Its checksum setting requires a matching sidecar. Use the [read-only storage example](examples/storage-readonly.yaml) in the same namespace. The example uses a wildcard, so grant permission to list the prefix as well as read the matching objects. Verification is opt-in. The external source never participates in Restora deletion.
 
+## Read-only diagnostics and restore plans
+
+Use Restora v0.2.0 or later. Run `make build` for the local examples below.
+
+```sh
+bin/restora doctor -n backups --policy payments
+bin/restora doctor --from s3://example-bucket/legacy/payments/ --region eu-central-1 \
+  --match '*.sql.gz' --min-age 15m --max-age 24h --require-checksum \
+  --postgres-version 17 --format pg_dump_plain --compression gzip
+
+bin/restora restore --plan -n backups --policy payments
+bin/restora restore --plan --from s3://example-bucket/managed/ --region eu-central-1 \
+  --latest-verified --output json
+```
+
+With a policy, `doctor` reads Kubernetes readiness, storage status, scratch configuration and verification history. It returns nonzero for unknown, outdated or unhealthy readiness. It never requests Secrets. For a live check, use `--from` with local AWS credentials and a manifest, external key or prefix plus `--match`. The selector uses the operator's glob, age and checksum rules. It shows counts for unmatched, too young and eligible objects. A stale selection returns nonzero. Use `--checksum-suffix` for a custom SHA-256 sidecar. Missing required sidecars fail the check.
+
+Standalone diagnostics check local Docker image availability without pulling and compare temporary disk space with object size. For xbcloud the object is the inventory. Allow additional space for chunks, expansion and the database. Add `--deep` to stream the full backup, check its header and compare a supplied SHA-256. SQL dialect, database compatibility and recoverability require a real verification. Metadata access alone cannot prove download permissions.
+
+A restore plan reads metadata without opening a target connection, downloading the archive or creating a Restore. Kubernetes selects the latest eligible managed backup using live verification records. Use the returned manifest URI with standalone `restore --plan --from` for resolved exclusions and S3 verification history. The histories are independent. Execution selects again and requires the standard target and confirmation. A plan reserves nothing.
+
+## Offline HTML reports
+
+Build the CLI from this checkout with `make build`. The report command is included in v0.2.0. It writes one self-contained HTML file to stdout, with no server, scripts or external fonts. Use your browser to open or print it. Keep reports private because object paths, check results and values may contain sensitive data.
+
+```sh
+# Last attempt recorded by this policy, including failed or in-progress attempts
+bin/restora report -n backups --policy payments --latest --format html > payments.html
+
+# Most recently created Verification in the namespace, or a specific one
+bin/restora report -n backups --latest > latest.html
+bin/restora report -n backups --verification "$VERIFICATION_NAME" > check.html
+
+# Export a portable RestoraVerificationReport (schemaVersion 1)
+bin/restora report -n backups --policy payments --latest --format json > payments.json
+bin/restora report --input payments.json > payments.html
+
+# Render saved JSON without cluster or storage access
+bin/restora report --input receipt.json > report.html
+kubectl -n backups get verification "$VERIFICATION_NAME" -o json | bin/restora report --input - > check.html
+```
+
+Policy selection reads the policy status and checks the referenced Verification UID. A missing or replaced attempt fails the export. Namespace selection requires list access and rejects ties. For a known name, only get access to that Verification is required. The report shows the last verified copy separately when the policy provides it. An export never starts a Job or changes verification status. Exit code zero means the report was rendered, even if the recorded verification failed.
+
+For standalone Docker verification, append `--output html > report.html` to the [S3 verification command](#use-an-existing-backup). This preserves the verification exit code, including failed checks. To retain machine-readable evidence, use `--output json > receipt.json` instead and render that JSON with `report --input` in a separate step. Input is limited to 8 MiB. Cluster CLI summary rows are not full Verification objects.
+
+Only recorded timings are shown. Download time includes checksum computation. A computed digest alone does not establish a match against a trusted checksum. Object age uses S3 modification time at the start of the attempt, which may differ from the database snapshot age. Older receipts may only have sandbox timing. Truncated results keep their totals. An exported report is a snapshot, not an authorization to restore.
+
 ## Monitoring and notifications
 
 The community operator exposes Prometheus metrics. Enable `monitoring.enabled` in Helm for a ServiceMonitor and alert rules. A Grafana dashboard and Alertmanager delivery to Slack, Telegram or a webhook are optional. See the [monitoring guide](charts/restora/MONITORING.md) and [example values](charts/restora/monitoring-values.yaml).
@@ -64,15 +112,15 @@ Download the `restora-cli-<commit>` artifact from a [workflow run](https://githu
 
 ## Container images
 
-Pull requests and pushes to `main` run the Go tests, race detector, generated file checks, Helm tests and end-to-end recovery tests. Manual runs only test and build. After all checks pass, pushes to `main` and stable version tags such as `v0.1.0` publish Linux images for AMD64 and ARM64 to GHCR.
+Pull requests and pushes to `main` run the Go tests, race detector, generated file checks, Helm tests and end-to-end recovery tests. Manual runs only test and build. After all checks pass, pushes to `main` and stable version tags such as `v0.2.0` publish Linux images for AMD64 and ARM64 to GHCR.
 
 | Image | Main branch | Example release |
 | --- | --- | --- |
-| `ghcr.io/madonnaz/restora-operator` | `main` | `0.1.0` |
-| `ghcr.io/madonnaz/restora-runner-postgres` | `16-main` | `16-0.1.0` |
-| `ghcr.io/madonnaz/restora-runner-postgres` | `17-main` | `17-0.1.0` |
-| `ghcr.io/madonnaz/restora-runner-postgres` | `18-main` | `18-0.1.0` |
-| `ghcr.io/madonnaz/restora-runner-percona` | `8.0.36-main` | `8.0.36-0.1.0` |
+| `ghcr.io/madonnaz/restora-operator` | `main` | `0.2.0` |
+| `ghcr.io/madonnaz/restora-runner-postgres` | `16-main` | `16-0.2.0` |
+| `ghcr.io/madonnaz/restora-runner-postgres` | `17-main` | `17-0.2.0` |
+| `ghcr.io/madonnaz/restora-runner-postgres` | `18-main` | `18-0.2.0` |
+| `ghcr.io/madonnaz/restora-runner-percona` | `8.0.36-main` | `8.0.36-0.2.0` |
 
 PostgreSQL runners use Alpine 3.24 packages for the server, clients and contrib extensions. The sandbox uses the C locale. Test databases with locale-specific collations or external extensions for compatibility before adoption.
 
@@ -82,7 +130,7 @@ For a specific main build, copy the tags from the [workflow summary](https://git
 
 ## Install from GHCR
 
-The workflow publishes the Helm chart after the images. Copy the exact chart version from the workflow summary. Main builds use a prerelease chart version and select images by commit. A tag such as `v0.1.0` produces chart and image version `0.1.0`. The chart includes all five CRDs. Follow the [chart notes](charts/restora/README.md) for CRD upgrades and namespace permissions.
+The workflow publishes the Helm chart after the images. Copy the exact chart version from the workflow summary. Main builds use a prerelease chart version and select images by commit. A tag such as `v0.2.0` produces chart and image version `0.2.0`. The chart includes all five CRDs. Follow the [chart notes](charts/restora/README.md) for CRD upgrades and namespace permissions.
 
 ```sh
 helm upgrade --install restora oci://ghcr.io/madonnaz/charts/restora \

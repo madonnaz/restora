@@ -20,6 +20,7 @@ import (
 )
 
 type Config struct {
+	RestoreProgress                        io.Writer
 	snapshot                               *exportedSnapshot
 	URL, SourceURL, Major, OperationUID    string
 	BinDir, Scratch                        string
@@ -157,6 +158,12 @@ func run(cmd *exec.Cmd, src io.Reader, dst io.Writer, reason failure) error {
 	if err := cmd.Run(); err != nil {
 		text := stderr.b.String()
 		switch {
+		case strings.Contains(text, "extension ") && (strings.Contains(text, "is not available") || strings.Contains(text, "control file") || strings.Contains(text, "does not exist")):
+			return failure("MissingExtension")
+		case strings.Contains(text, "role ") && strings.Contains(text, "does not exist"):
+			return failure("MissingRole")
+		case strings.Contains(text, "permission denied"):
+			return failure("PermissionDenied")
 		case strings.Contains(text, "No space left on device"):
 			return failure("ScratchSpaceExceeded")
 		case strings.Contains(text, "password authentication failed"):

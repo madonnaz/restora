@@ -14,6 +14,7 @@ import (
 	"github.com/madonnaz/restora/internal/observability"
 	"github.com/madonnaz/restora/internal/run"
 	"github.com/madonnaz/restora/internal/scheduler"
+	"github.com/madonnaz/restora/pkg/checks"
 	"github.com/madonnaz/restora/pkg/report"
 	batch "k8s.io/api/batch/v1"
 	v "k8s.io/api/core/v1"
@@ -255,7 +256,7 @@ func (c *Controller) jobWithImage(ctx context.Context, x client.Object, name str
 			out = r
 		}
 	}
-	if out.Version == 0 || t.Operation == "verify" && out.Success && (download.Artifact == nil || out.Summary == nil || out.Summary.Total != len(t.Checks)) {
+	if out.Version == 0 || t.Operation == "verify" && out.Success && (download.Artifact == nil || out.Summary == nil || out.Summary.Total != len(t.Checks) || !matchesExecutedChecks(t.Checks, out.ChecksDigest)) {
 		out = run.Outcome{Result: report.Result{Version: 1, Operation: t.Operation, Stage: "CollectingResult", Reason: "ResultMissing"}}
 		if t.Operation == "restore" {
 			out.Reason = "OutcomeUnknown"
@@ -345,6 +346,12 @@ func (c *Controller) bind(ctx context.Context, o client.Object, s api.Storage, d
 	}
 	var storage api.BackupStorage
 	if err := c.direct().Get(ctx, key(o, string(s.Ref)), &storage); err != nil {
+		if !ae.IsNotFound(err) {
+			return err
+		}
+		return errors.New("StorageNotFound")
+	}
+	if storage.DeletionTimestamp != nil {
 		return errors.New("StorageNotFound")
 	}
 	if storage.Spec.AccessMode == "ReadOnly" {
@@ -358,3 +365,14 @@ func (c *Controller) bind(ctx context.Context, o client.Object, s api.Storage, d
 }
 
 func equal(a, b any) bool { return reflect.DeepEqual(a, b) }
+
+// Match the effective list, including any extra manual assertions, before
+// recording success under the policy digest. No digest is needed for zero rules.
+func matchesExecutedChecks(required []api.Check, digest string) bool {
+	if digest == "" {
+		return len(required) == 0
+	}
+	var executed []checks.Check
+	data, err := json.Marshal(required)
+	return err == nil && json.Unmarshal(data, &executed) == nil && checks.Digest(executed) == digest
+}

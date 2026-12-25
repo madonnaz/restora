@@ -2,12 +2,12 @@
 
 ## Install the CLI
 
-Select the exact published tag from [GitHub Releases](https://github.com/madonnaz/restora/releases). These examples use `v0.1.0`. Linux and macOS users need Bash, curl, tar, sha256sum or shasum, and [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/).
+Select the exact published tag from [GitHub Releases](https://github.com/madonnaz/restora/releases). These examples use `v0.2.0`. Linux and macOS users need Bash, curl, tar, sha256sum or shasum, and [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/).
 
 From a trusted checkout of that tag, run the following command.
 
 ```sh
-bash install.sh v0.1.0
+bash install.sh v0.2.0
 ```
 
 The installer selects AMD64 or ARM64, verifies the signature on the checksum list and checks the archive digest before extracting the CLI. It checks the binary version and replaces the previous executable only after those checks succeed. The default destination is `$HOME/.local/bin/restora`. Add that directory to PATH or set `RESTORA_INSTALL_DIR` to another writable directory. No sudo is required.
@@ -15,7 +15,7 @@ The installer selects AMD64 or ARM64, verifies the signature on the checksum lis
 For Windows, download the ZIP for your CPU, `SHA256SUMS` and `SHA256SUMS.sigstore.json` from the same release. With Cosign 3 installed, run this in PowerShell in a clean download directory. Choose `arm64` for Windows on ARM.
 
 ```powershell
-$tag = 'v0.1.0'
+$tag = 'v0.2.0'
 $arch = 'amd64'
 $archive = "restora_$($tag.Substring(1))_windows_$arch.zip"
 cosign verify-blob --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity "https://github.com/madonnaz/restora/.github/workflows/ci.yml@refs/tags/$tag" --bundle SHA256SUMS.sigstore.json SHA256SUMS
@@ -32,7 +32,7 @@ Download all assets into an empty directory. The signed list covers six CLI arch
 
 ```bash
 set -euo pipefail
-tag=v0.1.0
+tag=v0.2.0
 issuer=https://token.actions.githubusercontent.com
 identity="https://github.com/madonnaz/restora/.github/workflows/ci.yml@refs/tags/$tag"
 cosign verify-blob --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" \

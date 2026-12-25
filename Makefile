@@ -17,7 +17,7 @@ integration: generate
 ARCH ?= $(shell go env GOARCH)
 PG ?= 17
 TAG ?= dev
-VERSION ?= 0.1.0-dev
+VERSION ?= 0.2.0
 .PHONY: build images linux-binaries
 build:
 	go build -o bin/restora ./cmd/restora

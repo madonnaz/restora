@@ -53,4 +53,31 @@ mc rm local/backups/test/full/shop/orders.ibd.zst.00000000000000000000
 if verify test/full.md5 xbcloud; then exit 1; fi
 head -c 1024 "$work/full" | mc pipe local/backups/broken
 if verify broken xbstream; then exit 1; fi
+# Logical single-schema dumps use an unprivileged loader in the same offline runner.
+sed 's/shop.orders/restora.orders/' "$work/checks.yaml" > "$work/logical.yaml"
+cat >>"$work/logical.yaml" <<'YAML'
+- name: check-user
+  sql: {query: "SELECT CURRENT_USER()='checker@localhost'", expect: {eq: 1}}
+YAML
+logical(){
+  local path=$1
+  shift
+  "$work/restora" verify --region us-east-1 --ca "$work/certs/public.crt" --force-path-style --endpoint "$endpoint" \
+    --from "s3://backups/$path" --format mysqldump --runner-image "$image" --checks "$work/logical.yaml" --output json "$@"
+}
+docker run --rm -i --network none --user mysql --entrypoint bash \
+  percona/percona-server:8.0.36-28.1-multi@sha256:b1b7a982ebcaaea8abd669e9970f4072c12aeb43bf568d2156409bc7604bddef \
+  < test/percona/logical.sh >"$work/dump.sql"
+mc pipe local/backups/orders.sql < "$work/dump.sql"
+gzip -c "$work/dump.sql" | mc pipe local/backups/orders.sql.gz
+logical orders.sql
+logical orders.sql.gz --compression gzip
+gzip -c "$work/dump.sql" >"$work/bad.gz"
+printf 'broken' >>"$work/bad.gz"
+mc pipe local/backups/bad.gz < "$work/bad.gz"
+if logical bad.gz --compression gzip; then exit 1; fi
+echo 'CREATE TABLE orders(id INT); INSERT INTO orders VALUES(1);' | mc pipe local/backups/short.sql
+if logical short.sql; then exit 1; else test "$?" -eq 3; fi
+echo 'CREATE DATABASE other;' | mc pipe local/backups/invalid.sql
+if logical invalid.sql; then exit 1; fi
 echo 'Percona integration passed.'

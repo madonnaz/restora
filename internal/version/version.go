@@ -2,12 +2,8 @@
 package version
 
 // Version is set by the distribution build through -ldflags.
-var Version = "0.1.0-dev"
+var Version = "0.2.0"
 
 func Runner(major string) string {
-	tag := Version
-	if tag == "0.1.0-dev" {
-		tag = "0.1.0"
-	}
-	return "ghcr.io/madonnaz/restora-runner-postgres:" + major + "-" + tag
+	return "ghcr.io/madonnaz/restora-runner-postgres:" + major + "-" + Version
 }

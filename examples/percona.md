@@ -2,6 +2,8 @@
 
 This experimental path targets Percona Server for MySQL 8.0.36-28 with XtraBackup 8.0.35-36. It verifies existing full compressed backups only. Incremental, partial, encrypted and logical dumps, backup creation, and permanent MySQL restores are outside this workflow. The integration fixture uses Zstandard. The reader also recognizes LZ4 payloads.
 
+For single-database SQL files, use [MySQL logical verification](mysql.md).
+
 ## Choose a source
 
 - Use `xbstream` for one complete XtraBackup stream with internally compressed files. Confirm the producer used `--stream=xbstream --compress`. A filename such as `20261221_000004-full_backup` alone does not identify the format.

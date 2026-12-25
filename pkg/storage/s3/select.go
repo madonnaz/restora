@@ -10,6 +10,13 @@ import (
 	"time"
 )
 
+type SelectionStats struct {
+	Scanned   int `json:"scanned"`
+	Unmatched int `json:"unmatched"`
+	TooYoung  int `json:"tooYoung"`
+	Eligible  int `json:"eligible"`
+}
+
 type Selector struct {
 	Match, ChecksumSuffix            string
 	MinAge, MaxAge                   time.Duration
@@ -70,6 +77,12 @@ func (s *Store) External(ctx context.Context, key, id string) (Object, error) {
 }
 
 func (s *Store) Select(ctx context.Context, q Selector) (Object, error) {
+	return s.SelectWithStats(ctx, q, &SelectionStats{})
+}
+
+// SelectWithStats counts candidates without retaining their keys.
+func (s *Store) SelectWithStats(ctx context.Context, q Selector, stats *SelectionStats) (Object, error) {
+	*stats = SelectionStats{}
 	now := time.Now().UTC()
 	if q.MinAge < 0 || q.MaxAge < 0 || q.MaxAge > 0 && q.MinAge > q.MaxAge {
 		return Object{}, errors.New("invalid age range")
@@ -82,15 +95,19 @@ func (s *Store) Select(ctx context.Context, q Selector) (Object, error) {
 	key := q.Match
 	if strings.ContainsAny(key, "*?") {
 		err = s.walk(ctx, "", func(o Object) error {
+			stats.Scanned++
 			if !re.MatchString(o.Key) {
+				stats.Unmatched++
 				return nil
 			}
 			if o.LastModified.IsZero() || o.ETag == "" {
 				return ErrChanged
 			}
 			if now.Sub(o.LastModified) < q.MinAge {
+				stats.TooYoung++
 				return nil
 			}
+			stats.Eligible++
 			if o.LastModified.After(chosen.LastModified) || o.LastModified.Equal(chosen.LastModified) && o.Key > chosen.Key {
 				chosen = o
 			}
@@ -107,6 +124,14 @@ func (s *Store) Select(ctx context.Context, q Selector) (Object, error) {
 	o, err := s.External(ctx, key, "")
 	if err != nil {
 		return Object{}, err
+	}
+	if chosen.Key == "" {
+		stats.Scanned = 1
+		if now.Sub(o.LastModified) < q.MinAge {
+			stats.TooYoung = 1
+		} else {
+			stats.Eligible = 1
+		}
 	}
 	// ListObjectsV2 JSON/XML may include milliseconds, while HeadObject uses HTTP-date.
 	if chosen.Key != "" && (o.ETag != chosen.ETag || o.Size != chosen.Size || !o.LastModified.Truncate(time.Second).Equal(chosen.LastModified.Truncate(time.Second))) {

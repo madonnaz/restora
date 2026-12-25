@@ -1,0 +1,28 @@
+apiVersion: restora.sh/v1alpha1
+kind: BackupPolicy
+metadata:
+  name: shop-mysql
+  namespace: backups
+spec:
+  source:
+    existingBackups:
+      match: "*.sql.gz"
+      minAge: 15m
+      format: mysqldump
+      compression: gzip
+      percona: {version: "8.0.36"}
+  storage:
+    ref: external-s3
+    prefix: shop/logical/
+  verification:
+    enabled: true
+    schedule: "0 6 * * *"
+    timeout: 2h
+    scratch:
+      emptyDir:
+        sizeLimit: 150Gi
+    checks:
+      - name: orders
+        sql:
+          query: SELECT COUNT(*) FROM restora.orders
+          expect: {gt: 0}

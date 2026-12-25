@@ -110,10 +110,20 @@ if [[ "${RESTORA_TEST_PERCONA:-}" == 1 ]]; then
     -e 's/minAge: 15m/minAge: 1s/' -e 's/150Gi/2Gi/' -e 's/enabled: true/enabled: true\
     runOnCreate: true/' \
     examples/existing-percona.yaml > "$work/percona.yaml"
+  echo 'CREATE TABLE orders(id INT); INSERT INTO orders VALUES (1);' | gzip | mc pipe local/backups/shop/logical/test.sql.gz
+  sed -e 's/external-s3/test-storage/' -e 's/namespace: backups/namespace: default/' \
+    -e 's/minAge: 15m/minAge: 1s/' -e 's/150Gi/2Gi/' -e 's/enabled: true/enabled: true\
+    runOnCreate: true/' examples/existing-mysql.yaml > "$work/mysql.yaml"
   sleep 2
+  kubectl apply -f "$work/mysql.yaml"
+  kubectl wait --for=condition=Ready bp/shop-mysql --timeout=120s
   kubectl apply -f "$work/percona.yaml"
   kubectl wait --for=condition=Ready bp/shop-percona --timeout=120s
 fi
+bin/restora doctor --policy smoke --output json | jq -e '.policy=="smoke"'
+bin/restora report --latest --policy smoke --format json | jq -e '.phase=="Succeeded"'
+bin/restora restore --plan --policy smoke --output json | jq -e '.backup.scope=="partial" and .backup.checks.passed>0'
+kubectl get rst -o json | jq -e '.items|length==0'
 restore() { bin/restora restore --policy smoke --latest-verified --target-url-secret recovery --yes --wait --timeout 2m; }
 restore
 [[ $(kubectl exec pg -- psql -U postgres recovery -Atc 'SELECT count(*) FROM orders') == 1000 ]]
@@ -158,4 +168,7 @@ failed=$(kubectl get bp smoke -o jsonpath='{.status.lastVerificationAttempt.name
 [[ $(kubectl get vf "$failed" -o jsonpath='{.status.checksum}') == Failed ]]
 [[ $(kubectl get vf "$failed" -o jsonpath='{.status.conditions[?(@.type=="Succeeded")].reason}') == ChecksumMismatch ]]
 [[ -z $(kubectl get bp smoke -o jsonpath='{.status.lastVerifiedBackup.uid}') ]]
+bin/restora report --latest --policy smoke --format html >"$work/report.html"
+grep -q 'ChecksumMismatch' "$work/report.html"
+grep -q ">default/$failed<" "$work/report.html"
 echo 'Kubernetes integration passed.'

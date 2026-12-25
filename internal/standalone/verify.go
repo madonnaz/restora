@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/madonnaz/restora/internal/htmlreport"
+	"github.com/madonnaz/restora/pkg/checks"
 	"github.com/madonnaz/restora/pkg/report"
 	"github.com/madonnaz/restora/pkg/storage/s3"
 )
@@ -26,7 +28,9 @@ func (w *limitedOutput) Write(b []byte) (int, error) {
 	return w.buf.Write(b)
 }
 
-func (o options) percona() bool { return o.format == "xbstream" || o.format == "xbcloud" }
+func (o options) percona() bool {
+	return o.format == "xbstream" || o.format == "xbcloud" || o.format == "mysqldump"
+}
 func (o options) dockerArgs(name, archive string) []string {
 	image := o.image
 	if image == "" {
@@ -78,7 +82,7 @@ func (o options) verify(ctx context.Context, s *s3.Store, e s3.Entry, f *os.File
 		return ctx.Err()
 	}
 	data := bytes.TrimSpace(output.buf.Bytes())
-	r, data := sandboxResult(data, runErr, len(o.checks))
+	r, data := sandboxResult(data, runErr, o.checks)
 	if e.Key != "" {
 		r.ArtifactID = e.Manifest.ID
 		if err = s.WriteReport(ctx, e, id, *r, json.RawMessage(data)); err != nil {
@@ -92,22 +96,33 @@ func (o options) verify(ctx context.Context, s *s3.Store, e s3.Entry, f *os.File
 	if scope == "" {
 		scope = "unknown"
 	}
-	if o.percona() && r.Success {
+	if o.percona() && o.format != "mysqldump" && r.Success {
 		scope = "full"
 	}
-	if o.output == "json" {
-		if err := json.NewEncoder(os.Stdout).Encode(struct {
-			report.Result
-			Scope   string          `json:"scope"`
-			Key     string          `json:"key"`
-			Details json.RawMessage `json:"details"`
-		}{*r, scope, e.Object.Key, data}); err != nil {
+	receipt := htmlreport.Receipt{
+		Result: *r, Scope: scope, Key: e.Object.Key, Details: data,
+		URI: s.URI(e.Object.Key), VersionID: e.Object.VersionID, Format: o.format, SHA256: e.Object.SHA256,
+		Checksum: "Computed only", Started: o.verificationStarted.Format(time.RFC3339Nano), Finished: time.Now().UTC().Format(time.RFC3339Nano),
+		Download: o.downloadDuration.Round(time.Millisecond).String()}
+	if !e.Object.LastModified.IsZero() {
+		receipt.Modified = e.Object.LastModified.UTC().Format(time.RFC3339)
+	}
+	if e.Key != "" || o.checksum != "" {
+		receipt.Checksum = "Passed"
+	}
+	if o.output == "html" {
+		*o.html = receipt
+	} else if o.output == "json" {
+		if err := json.NewEncoder(os.Stdout).Encode(receipt); err != nil {
 			return err
 		}
 	} else {
 		fmt.Fprintf(os.Stdout, "VERIFIED\tSCOPE\tSECONDS\tARTIFACT\n%t\t%s\t%d\t%s\n", r.Success, scope, r.DurationSeconds, s.URI(e.Object.Key))
 	}
 	if !r.Success {
+		if advice := report.Advice(r.Reason); advice != "" {
+			fmt.Fprintln(os.Stderr, advice)
+		}
 		if r.Summary != nil && r.Summary.Failed > 0 {
 			return errChecks
 		}
@@ -118,9 +133,9 @@ func (o options) verify(ctx context.Context, s *s3.Store, e s3.Entry, f *os.File
 
 // Never promote missing, contradictory or incomplete sandbox results. Emit a
 // safe failed receipt so an older success cannot remain the latest result.
-func sandboxResult(data []byte, runErr error, expected int) (*report.Result, []byte) {
+func sandboxResult(data []byte, runErr error, rules []checks.Check) (*report.Result, []byte) {
 	r, err := report.Parse(data)
-	if err == nil && r.Operation == "verify" && r.Success == (runErr == nil) && (!r.Success || r.Summary.Total == expected) {
+	if err == nil && r.Operation == "verify" && r.Success == (runErr == nil) && (!r.Success || r.Summary.Total == len(rules) && (r.ChecksDigest == "" || r.ChecksDigest == checks.Digest(rules))) {
 		return r, data
 	}
 	r = &report.Result{Version: 1, Operation: "verify", Stage: "StartingSandbox", Reason: "SandboxFailed"}

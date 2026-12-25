@@ -120,13 +120,20 @@ func Start(ctx context.Context, f *os.File, stage *string) (*Sandbox, error) {
 		return nil, err
 	}
 	*stage = "StartingSandbox"
-	cmd := command(ctx, dir, "mysqld", "--no-defaults", "--basedir=/usr", "--lc-messages-dir=/usr/share/mysql", "--character-sets-dir=/usr/share/mysql/charsets", "--datadir="+dir, "--socket="+socket, "--pid-file=/var/lib/mysql/server.pid", "--skip-networking", "--mysqlx=OFF", "--skip-grant-tables", "--secure-file-priv=NULL", "--skip-log-bin", "--skip-replica-start", "--event-scheduler=DISABLED", "--persisted-globals-load=OFF", "--upgrade=NONE", "--super-read-only=ON", "--innodb-use-native-aio=OFF", "--innodb-flush-method=fsync", "--tmpdir=/var/lib/mysql")
+	return startServer(ctx, dir, false)
+}
+
+func startServer(ctx context.Context, dir string, logical bool) (*Sandbox, error) {
+	cmd := command(ctx, dir, "mysqld", "--no-defaults", "--basedir=/usr", "--lc-messages-dir=/usr/share/mysql", "--character-sets-dir=/usr/share/mysql/charsets", "--datadir="+dir, "--socket="+socket, "--pid-file=/var/lib/mysql/server.pid", "--skip-networking", "--mysqlx=OFF", "--secure-file-priv=NULL", "--skip-log-bin", "--skip-replica-start", "--event-scheduler=DISABLED", "--persisted-globals-load=OFF", "--upgrade=NONE", "--innodb-use-native-aio=OFF", "--innodb-flush-method=fsync", "--tmpdir=/var/lib/mysql")
+	if !logical {
+		cmd.Args = append(cmd.Args, "--skip-grant-tables", "--super-read-only=ON")
+	}
 	var log startupLog
 	cmd.Stderr = &log
-	if err = cmd.Start(); err != nil {
+	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	s := &Sandbox{cmd: cmd, done: make(chan struct{})}
+	s := &Sandbox{checkUser: "root", cmd: cmd, done: make(chan struct{})}
 	go func() { _ = cmd.Wait(); close(s.done) }()
 	wait, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -148,8 +155,9 @@ func Start(ctx context.Context, f *os.File, stage *string) (*Sandbox, error) {
 }
 
 type Sandbox struct {
-	cmd  *exec.Cmd
-	done chan struct{}
+	checkUser string
+	cmd       *exec.Cmd
+	done      chan struct{}
 }
 
 func (s *Sandbox) Close() {
@@ -171,7 +179,7 @@ func (s *Sandbox) Check(ctx context.Context, q string) (engine.Scalar, error) {
 	if !strings.HasPrefix(strings.ToUpper(q), "SELECT ") || strings.ContainsAny(q, ";\\\x00") {
 		return engine.Scalar{}, errInvalid
 	}
-	cmd := command(ctx, "/var/lib/mysql", "mysql", "--no-defaults", "--protocol=socket", "--socket="+socket, "--user=root", "--batch", "--binary-mode", "--skip-column-names", "--init-command=SET SESSION TRANSACTION READ ONLY")
+	cmd := command(ctx, "/var/lib/mysql", "mysql", "--no-defaults", "--protocol=socket", "--socket="+socket, "--user="+s.checkUser, "--local-infile=0", "--batch", "--binary-mode", "--skip-column-names", "--init-command=SET SESSION TRANSACTION READ ONLY")
 	cmd.Stdin = strings.NewReader(q + ";\n")
 	var out limited
 	cmd.Stdout = &out

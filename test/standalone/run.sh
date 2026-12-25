@@ -81,7 +81,14 @@ key=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[0]["key"])
 cli inspect --from "$prefix$key"
 expect_error 6 NoMatchingArtifact restore --from "$prefix" --latest-verified --target-url-env TARGET_DB --yes
 echo '- {name: invoices, rowCount: {table: public.invoices, min: 42, max: 42}}' >"$work/checks.yaml"
-cli verify --from "$prefix$key" --runner-image "$runner" --checks "$work/checks.yaml"
+cli verify --from "$prefix$key" --runner-image "$runner" --checks "$work/checks.yaml" --output json >"$work/receipt.json"
+"$work/restora" report --input "$work/receipt.json" >"$work/verified.html"
+grep -q '>Succeeded<' "$work/verified.html"
+grep -q '>invoices<' "$work/verified.html"
+"$work/restora" report --format json --input "$work/receipt.json" | "$work/restora" report --input - >"$work/roundtrip.html"
+grep -q '>invoices<' "$work/roundtrip.html"
+cli restore --plan --from "$prefix" --latest-verified --output json | python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["verified"] and p["checks"]["passed"]==1 and p["readOnly"]'
+cli doctor --from "$prefix$key" --runner-image "$runner" --deep
 cli restore --from "$prefix" --latest-verified --target-url-env TARGET_DB --yes
 [[ "$(docker exec "$pg" psql -U postgres -d recovery -Atc 'SELECT count(*) FROM invoices')" == 42 ]]
 [[ "$(docker exec "$pg" psql -U postgres -d recovery -Atc 'SELECT body::text FROM documents')" == '<invoice>42</invoice>' ]]
@@ -95,11 +102,18 @@ PATH="$work/slow:$PATH" expect_error 4 DeadlineExceeded verify --from "$prefix$k
 expect_error 6 NoMatchingArtifact restore --from "$prefix" --latest-verified --target-url-env TARGET_DB --yes
 cli verify --from "$prefix$key" --runner-image "$runner" --checks "$work/checks.yaml"
 echo '- {name: invoices, rowCount: {table: public.invoices, min: 43}}' >"$work/invalid.yaml"
-expect_error 3 CheckFailed verify --from "$prefix$key" --runner-image "$runner" --checks "$work/invalid.yaml"
+expect_error 3 CheckFailed verify --from "$prefix$key" --runner-image "$runner" --checks "$work/invalid.yaml" --output html >"$work/failed.html"
+grep -q '>Failed<' "$work/failed.html"
+grep -q 'ChecksFailed' "$work/failed.html"
 expect_error 6 NoMatchingArtifact restore --from "$prefix" --latest-verified --target-url-env TARGET_DB --yes
 docker exec "$pg" pg_dump -U postgres source | gzip | mc pipe local/backups/external.sql.gz
+expect_error 6 NoMatchingArtifact doctor --from s3://backups/ --match '*.sql.gz' --min-age 24h --postgres-version "$major" >"$work/skipped.json"
+python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["selection"]["tooYoung"] == 1' "$work/skipped.json"
+cli doctor --from s3://backups/ --match '*.sql.gz' --format pg_dump_plain --compression gzip --postgres-version "$major" --runner-image "$runner" --deep --output json |
+  python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["selection"]["eligible"]==1 and p["selection"]["unmatched"]>0 and p["uri"].endswith("external.sql.gz")'
 cli verify --from s3://backups/external.sql.gz --format pg_dump_plain --compression gzip \
   --postgres-version "$major" --runner-image "$runner" --checks "$work/checks.yaml"
 expect_error 1 ChecksumMismatch verify --from s3://backups/external.sql.gz --format pg_dump_plain --compression gzip \
-  --postgres-version "$major" --sha256 "$(printf '%064d' 0)" --runner-image "$runner"
+  --postgres-version "$major" --sha256 "$(printf '%064d' 0)" --runner-image "$runner" --output html >"$work/mismatch.html"
+grep -q 'ChecksumMismatch' "$work/mismatch.html"
 echo 'Standalone integration passed.'

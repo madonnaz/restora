@@ -62,6 +62,7 @@ spec:
                     enum:
                     - pg_dump_custom
                     - pg_dump_plain
+                    - mysqldump
                     - xbstream
                     - xbcloud
                     type: string
@@ -105,8 +106,8 @@ spec:
                 type: object
                 x-kubernetes-validations:
                 - rule: has(self.postgres)!=has(self.percona) && has(self.percona)==(self.format
-                    in ['xbstream','xbcloud'])
-                - rule: self.format=='pg_dump_plain' || !has(self.compression)
+                    in ['xbstream','xbcloud','mysqldump'])
+                - rule: self.format in ['pg_dump_plain','mysqldump'] || !has(self.compression)
                 - rule: self.format!='xbcloud' || self.path.endsWith('.md5')
               backupRef:
                 minLength: 1

@@ -77,6 +77,9 @@ func TestAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	for label, mutate := range map[string]func(*BackupPolicy){
+		"mysql-with-postgres": func(p *BackupPolicy) {
+			p.Spec.Source.ExistingBackups.Format = "mysqldump"
+		},
 		"wrong-engine": func(p *BackupPolicy) {
 			p.Spec.Source.ExistingBackups.Format = "xbstream"
 			p.Spec.Source.ExistingBackups.Compression = ""

@@ -335,24 +335,24 @@ func (c *Controller) storage(ctx context.Context, o *api.BackupStorage) (ctrl.Re
 	return r, e
 }
 
-func (c *Controller) bind(ctx context.Context, o client.Object, s api.Storage, def string, t *run.Task) error {
+func (c *Controller) bind(ctx context.Context, o client.Object, s api.Storage, def string, t *run.Task) (*api.BackupStorage, error) {
 	t.Prefix = string(s.Prefix)
 	if t.Prefix == "" {
 		t.Prefix = def
 	}
 	if s.S3 != nil {
 		t.S3 = *s.S3
-		return nil
+		return nil, nil
 	}
 	var storage api.BackupStorage
 	if err := c.direct().Get(ctx, key(o, string(s.Ref)), &storage); err != nil {
-		if !ae.IsNotFound(err) {
-			return err
+		if ae.IsNotFound(err) {
+			return nil, errors.New("StorageNotFound")
 		}
-		return errors.New("StorageNotFound")
+		return nil, err
 	}
 	if storage.DeletionTimestamp != nil {
-		return errors.New("StorageNotFound")
+		return nil, errors.New("StorageNotFound")
 	}
 	if storage.Spec.AccessMode == "ReadOnly" {
 		t.ReadOnly = true
@@ -361,7 +361,7 @@ func (c *Controller) bind(ctx context.Context, o client.Object, s api.Storage, d
 	if root := strings.TrimSuffix(string(storage.Spec.S3.Prefix), "/"); root != "" {
 		t.Prefix = root + "/" + t.Prefix
 	}
-	return nil
+	return &storage, nil
 }
 
 func equal(a, b any) bool { return reflect.DeepEqual(a, b) }

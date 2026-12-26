@@ -4,6 +4,7 @@ package report
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 )
 
 const MaxBytes = 3 * 1024
@@ -28,6 +29,21 @@ type Summary struct {
 	Failed   int `json:"failed"`
 	Warnings int `json:"warnings"`
 	Skipped  int `json:"skipped"`
+}
+
+// Description distinguishes a recorded zero from a missing summary.
+// Use only for display. Recovery selection relies on the structured result.
+func (s *Summary) Description() string {
+	switch {
+	case s == nil:
+		return "unknown"
+	case s.Total == 0:
+		return "none"
+	case s.Passed == s.Total:
+		return fmt.Sprintf("%d/%d passed", s.Passed, s.Total)
+	default:
+		return fmt.Sprintf("%d/%d passed, %d failed, %d with warnings, %d skipped", s.Passed, s.Total, s.Failed, s.Warnings, s.Skipped)
+	}
 }
 
 func (r Result) Validate() error {

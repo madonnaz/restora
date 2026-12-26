@@ -138,6 +138,8 @@ type BackupStatus struct {
 }
 
 type VerificationStatus struct {
+	RulesDigest      string       `json:"rulesDigest,omitempty"`
+	RunnerProfile    string       `json:"runnerProfile,omitempty"`
 	Truncated        bool         `json:"truncated,omitempty"`
 	LastModified     *metav1.Time `json:"lastModified,omitempty"`
 	OperationStatus  `json:",inline"`

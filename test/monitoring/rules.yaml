@@ -23,7 +23,17 @@ tests:
         values: '0x8'
       - series: 'restora_policy_problem{restora_instance="system/other",policy_namespace="orders",policy="live",condition="VerificationHealthy"}'
         values: '1x8'
+      - series: 'restora_policy_problem{restora_instance="system/demo",policy_namespace="orders",policy="live",condition="ObjectivesMet"}'
+        values: '1x8'
     alert_rule_test:
+      - eval_time: 2m
+        alertname: RestoraObjectiveMissed
+        exp_alerts:
+          - exp_labels: {namespace: system, restora_instance: system/demo, policy_namespace: orders, policy: live, severity: warning, condition: ObjectivesMet}
+            exp_annotations: {summary: Recovery objectives were not met for orders/live}
+      - eval_time: 8m
+        alertname: RestoraObjectiveMissed
+        exp_alerts: []
       - eval_time: 2m
         alertname: RestoraVerificationFailed
         exp_alerts:

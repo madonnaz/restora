@@ -35,6 +35,9 @@ func literal(s string) string {
 }
 
 func (c Config) restoreCustom(ctx context.Context, env []string, src io.Reader) error {
+	if c.RestoreProgress != nil {
+		src = io.TeeReader(src, c.RestoreProgress)
+	}
 	args := []string{"-w", "--single-transaction", "--exit-on-error", "--no-owner", "--no-privileges", "--dbname=" + envDB(env)}
 	return run(c.command(ctx, env, "pg_restore", args...), src, nil, "RestoreFailed")
 }

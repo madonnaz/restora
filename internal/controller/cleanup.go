@@ -58,10 +58,10 @@ func (c *Controller) protected(ctx context.Context, p *api.BackupPolicy) (map[st
 	var rs api.RestoreList
 	var vs api.VerificationList
 	ns := client.InNamespace(p.Namespace)
-	if err := c.List(ctx, &rs, ns); err != nil {
+	if err := c.direct().List(ctx, &rs, ns); err != nil {
 		return nil, err
 	}
-	if err := c.List(ctx, &vs, ns); err != nil {
+	if err := c.direct().List(ctx, &vs, ns); err != nil {
 		return nil, err
 	}
 	active := map[string]bool{}
@@ -91,7 +91,7 @@ func markPrune(b *api.Backup, stage, job string) {
 	meta.SetStatusCondition(&b.Status.Conditions, m.Condition{Type: "Pruned", Reason: stage, Message: job, ObservedGeneration: b.Generation, Status: map[string]m.ConditionStatus{"Pruning": m.ConditionUnknown, "Pruned": m.ConditionTrue, "PruneFailed": m.ConditionFalse}[stage]})
 }
 
-func (c *Controller) cleanup(ctx context.Context, p *api.BackupPolicy, bs []api.Backup, vs []api.Verification, failed bool) error {
+func (c *Controller) cleanup(ctx context.Context, p *api.BackupPolicy, bs []api.Backup, vs []api.Verification, digest string, failed bool) error {
 	selectionMu.Lock()
 	defer selectionMu.Unlock()
 	r := p.Spec.Retention
@@ -200,6 +200,7 @@ func (c *Controller) cleanup(ctx context.Context, p *api.BackupPolicy, bs []api.
 		return nil
 	}
 	enabled := p.Spec.Verification != nil && p.Spec.Verification.Enabled
+	latest := completedChecks(vs, uid)
 	var copies []retention.Copy
 	byUID := map[string]*api.Backup{}
 	for i := range bs {
@@ -217,7 +218,8 @@ func (c *Controller) cleanup(ctx context.Context, p *api.BackupPolicy, bs []api.
 		byUID[id] = b
 		v := s.Verification
 		waiting := enabled && (v == nil || !done(v.Phase)) && (p.Spec.Verification.Schedule.Schedule == "" || v != nil && v.Ref != "")
-		copies = append(copies, retention.Copy{UID: id, Created: s.StartedAt.Time, Bytes: a.SizeBytes, Verified: v != nil && v.Phase == "Succeeded", Active: waiting || active["*"] || active[id] || active[b.Name], Pinned: b.Annotations["restora.sh/pinned"] == "true", PinnedUntil: b.Annotations["restora.sh/pinned-until"]})
+		current := matchesVerification(b, latest[id]) && currentEvidence(latest[id], digest)
+		copies = append(copies, retention.Copy{UID: id, Current: current, Created: s.StartedAt.Time, Bytes: a.SizeBytes, Verified: v != nil && v.Phase == "Succeeded", Active: waiting || active["*"] || active[id] || active[b.Name], Pinned: b.Annotations["restora.sh/pinned"] == "true", PinnedUntil: b.Annotations["restora.sh/pinned-until"]})
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	plan, err := retention.Build(*r, copies, now, loc, enabled && failed)
@@ -248,7 +250,7 @@ func (c *Controller) cleanup(ctx context.Context, p *api.BackupPolicy, bs []api.
 		set("Unknown", "PlanChanged")
 		return nil
 	}
-	if err := c.bind(ctx, p, p.Spec.Storage, p.Name, &t); err != nil || t.ReadOnly {
+	if storage, err := c.bind(ctx, p, p.Spec.Storage, p.Name, &t); err != nil || t.ReadOnly || digest == "" || RulesDigest(p, storage) != digest {
 		set("False", "RetentionFailed")
 		return nil
 	}
@@ -295,7 +297,7 @@ func (c *Controller) cleanup(ctx context.Context, p *api.BackupPolicy, bs []api.
 		}
 	}
 	var fresh api.BackupPolicy
-	if err := c.Get(ctx, client.ObjectKeyFromObject(p), &fresh); err != nil {
+	if err := c.direct().Get(ctx, client.ObjectKeyFromObject(p), &fresh); err != nil {
 		return err
 	}
 	if fresh.UID != p.UID || fresh.Generation != p.Generation || fresh.DeletionTimestamp != nil {

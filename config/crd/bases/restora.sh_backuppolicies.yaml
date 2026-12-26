@@ -497,6 +497,13 @@ spec:
                 type: string
               verification:
                 properties:
+                  anomalies:
+                    properties:
+                      enabled:
+                        type: boolean
+                    required:
+                    - enabled
+                    type: object
                   checkTimeout:
                     pattern: ^([0-9]+(ms|s|m|h))+$
                     type: string
@@ -652,6 +659,30 @@ spec:
                     x-kubernetes-list-type: map
                   enabled:
                     type: boolean
+                  objectives:
+                    minProperties: 1
+                    properties:
+                      maxBackupAge:
+                        pattern: ^([0-9]+(ms|s|m|h))+$
+                        type: string
+                        x-kubernetes-validations:
+                        - rule: duration(self)>duration('0s')
+                      maxRestoreDuration:
+                        pattern: ^([0-9]+(ms|s|m|h))+$
+                        type: string
+                        x-kubernetes-validations:
+                        - rule: duration(self)>duration('0s')
+                      maxVerificationAge:
+                        pattern: ^([0-9]+(ms|s|m|h))+$
+                        type: string
+                        x-kubernetes-validations:
+                        - rule: duration(self)>duration('0s')
+                      maxVerificationDuration:
+                        pattern: ^([0-9]+(ms|s|m|h))+$
+                        type: string
+                        x-kubernetes-validations:
+                        - rule: duration(self)>duration('0s')
+                    type: object
                   resources:
                     description: ResourceRequirements describes the compute resource
                       requirements.
@@ -723,6 +754,9 @@ spec:
                     - rule: duration(self)>duration('0s')
                   runOnCreate:
                     type: boolean
+                  runnerProfile:
+                    minLength: 1
+                    type: string
                   schedule:
                     minLength: 1
                     type: string
@@ -780,6 +814,9 @@ spec:
               rule: '!has(self.source.existingBackups) || !has(self.verification)
                 || !has(self.verification.checks) || self.verification.checks.all(c,!has(c.dataFreshness)
                 || c.dataFreshness.relativeTo!=''BackupTime'')'
+            - message: runnerProfile requires PostgreSQL
+              rule: '!has(self.source.existingBackups) || !has(self.source.existingBackups.percona)
+                || !has(self.verification) || !has(self.verification.runnerProfile)'
           status:
             properties:
               ageSource:

@@ -64,7 +64,7 @@ YAML
   kubectl delete pod percona-runtime
 fi
 helm install restora charts/restora --set runners.percona=restora-percona:dev --set image.repository=restora-operator --set image.tag="$name" \
-  --set runnerImage="restora-runner:17-$name" --wait --timeout 120s
+  --set-string runners.profiles.smoke.17="restora-runner:17-$name" --set runnerImage="restora-runner:17-$name" --wait --timeout 120s
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout "$work/private.key" -out "$work/public.crt" \
   -subj '/CN=minio' -addext 'subjectAltName=DNS:minio,DNS:localhost' 2>/dev/null
 kubectl create secret generic minio-tls --from-file="$work/public.crt" --from-file="$work/private.key"
@@ -120,10 +120,25 @@ if [[ "${RESTORA_TEST_PERCONA:-}" == 1 ]]; then
   kubectl apply -f "$work/percona.yaml"
   kubectl wait --for=condition=Ready bp/shop-percona --timeout=120s
 fi
+bin/restora gate --policy smoke --output json | jq -e '.results[0].status=="PASS"'
+bin/restora history --policy smoke --since 1d --format html >"$work/history.html"
+grep -q '1 succeeded' "$work/history.html"
 bin/restora doctor --policy smoke --output json | jq -e '.policy=="smoke"'
 bin/restora report --latest --policy smoke --format json | jq -e '.phase=="Succeeded"'
 bin/restora restore --plan --policy smoke --output json | jq -e '.backup.scope=="partial" and .backup.checks.passed>0'
 kubectl get rst -o json | jq -e '.items|length==0'
+# Simulate a retained v0.2 verification after CRD upgrade. The old pass
+# must remain visible but cannot authorize recovery until a fresh check.
+old=$(kubectl get bp smoke -o jsonpath='{.status.lastVerificationAttempt.name}')
+kubectl patch vf "$old" --subresource=status --type=json -p='[{"op":"remove","path":"/status/rulesDigest"}]'
+if bin/restora gate --policy smoke --output json >"$work/legacy.json"; then exit 1; fi
+grep -q ChecksChanged "$work/legacy.json"
+if bin/restora restore --plan --policy smoke; then exit 1; fi
+bin/restora history --policy smoke --format json | jq -e '.runs[0].rules=="unknown"'
+bin/restora verify --policy smoke --wait --timeout 90s
+kubectl wait --for=jsonpath='{.status.lastVerifiedBackup.name}'="bk-$(kubectl get bp smoke -o jsonpath='{.metadata.uid}')" bp/smoke --timeout=45s
+kubectl wait --for=condition=Ready bp/smoke --timeout=45s
+bin/restora gate --policy smoke --output json | jq -e '.results[0].status=="PASS"'
 restore() { bin/restora restore --policy smoke --latest-verified --target-url-secret recovery --yes --wait --timeout 2m; }
 restore
 [[ $(kubectl exec pg -- psql -U postgres recovery -Atc 'SELECT count(*) FROM orders') == 1000 ]]
@@ -138,15 +153,50 @@ sed -e 's/external-s3/test-storage/' -e 's/namespace: backups/namespace: default
 sleep 2
 kubectl apply -f "$work/external.yaml"
 kubectl wait --for=condition=Ready bp/legacy-payments --timeout=120s
+bin/restora gate --policy smoke,legacy-payments --output json |
+  jq -e '(.results | length) == 2 and all(.results[]; .status == "PASS")'
 previous=$(kubectl get bp smoke -o jsonpath='{.status.lastVerifiedBackup.name}')
 bin/restora backup --policy smoke --wait-verified --timeout 2m
 latest=$(kubectl get bp smoke -o jsonpath='{.status.lastSuccessfulBackup.name}')
 [[ -n "$latest" && -n "$previous" && "$latest" != "$previous" ]]
+# Revoke B with an extra assertion, keeping both the policy and A unchanged.
+kubectl wait --for=jsonpath='{.status.lastVerifiedBackup.name}'="$latest" bp/smoke --timeout=45s
+kubectl create -f - <<YAML
+apiVersion: restora.sh/v1alpha1
+kind: Verification
+metadata: {name: reject-b}
+spec:
+  backupRef: "$latest"
+  checks:
+    - name: extra-order
+      rowCount: {table: public.orders, min: 1001}
+YAML
+kubectl wait --for=jsonpath='{.status.phase}'=Failed vf/reject-b --timeout=90s
+kubectl get vf reject-b -o json | jq -e '.status.summary.failed == 1 and .status.summary.passed == 2'
+kubectl wait --for=jsonpath='{.status.lastVerifiedBackup.name}'="$previous" bp/smoke --timeout=45s
+code=0
+bin/restora gate --policy smoke --output json >"$work/gate-b.json" || code=$?
+[[ $code == 1 ]]
+bin/restora restore --plan --policy smoke --output json >"$work/plan-a.json"
+jq -e --arg a "$previous" '.backup.name == $a' "$work/plan-a.json"
+jq -e --slurpfile plan "$work/plan-a.json" '.results[0] |
+  .status=="FAIL" and .attempt=="reject-b" and (.reasons | index("LatestAttemptFailed") != null)
+  and .copy==$plan[0].backup.artifact.uri' "$work/gate-b.json"
+echo "Drill: B failed, gate=$code, restore plan selected A"
+# Restore a passing baseline so the next failure isolates rule drift.
+bin/restora verify --backup "$latest" --wait --timeout 90s
+kubectl wait --for=jsonpath='{.status.lastVerifiedBackup.name}'="$latest" bp/smoke --timeout=45s
+kubectl wait --for=condition=Ready bp/smoke --timeout=45s
+bin/restora gate --policy smoke --output json | jq -e '.results[0].status=="PASS"'
 # A manual recheck must execute the policy assertions even for a named backup.
 kubectl patch bp smoke --type=json -p='[{"op":"replace","path":"/spec/verification/checks/0/rowCount/min","value":1001}]'
+if bin/restora restore --plan --policy smoke; then exit 1; fi
+if bin/restora gate --policy smoke --output json >"$work/gate.json"; then exit 1; fi
+grep -q ChecksChanged "$work/gate.json"
 if bin/restora verify --backup "$latest" --wait --timeout 90s; then exit 1; fi
 kubectl wait --for=jsonpath='{.status.verification.phase}'=Failed "bk/$latest" --timeout=45s
-kubectl wait --for=jsonpath='{.status.lastVerifiedBackup.name}'="$previous" bp/smoke --timeout=45s
+# Neither backup has passed the new rules.
+[[ -z $(kubectl get bp smoke -o jsonpath='{.status.lastVerifiedBackup.uid}') ]]
 kubectl patch bp smoke --type=json -p='[{"op":"replace","path":"/spec/verification/checks/0/rowCount/min","value":1000}]'
 bin/restora verify --backup "$latest" --wait --timeout 90s
 kubectl wait --for=jsonpath='{.status.lastVerifiedBackup.name}'="$latest" bp/smoke --timeout=45s
@@ -170,5 +220,10 @@ failed=$(kubectl get bp smoke -o jsonpath='{.status.lastVerificationAttempt.name
 [[ -z $(kubectl get bp smoke -o jsonpath='{.status.lastVerifiedBackup.uid}') ]]
 bin/restora report --latest --policy smoke --format html >"$work/report.html"
 grep -q 'ChecksumMismatch' "$work/report.html"
+code=0
+bin/restora restore --plan --policy smoke --output json >"$work/revoked.json" 2>"$work/revoked.err" || code=$?
+[[ $code == 1 ]]
+grep -q NoVerifiedBackup "$work/revoked.err"
+echo "Drill: failed recheck of only copy, restore plan=$code (NoVerifiedBackup)"
 grep -q ">default/$failed<" "$work/report.html"
 echo 'Kubernetes integration passed.'

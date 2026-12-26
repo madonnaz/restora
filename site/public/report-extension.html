@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Restora · Standalone · Failed</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f7f6;color:#122239;font:15px/1.55 system-ui,sans-serif}
+main{width:min(92%,760px);margin:36px auto}header,section,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:20px}b{font-size:23px;letter-spacing:-.7px}b span{color:#ed490c}
+small,footer{color:#526379;font-size:13px}article{padding:clamp(16px,4vw,30px);margin-bottom:16px;background:white;border-radius:14px;border:1px solid #dfe4ea}
+.hero{background:#122239;color:white;border:0}.hero small{color:#bfcddd}h1,h2{margin:0;font-size:20px;letter-spacing:-.4px}h2{font-size:17px;margin-bottom:12px}
+code,.label{font:13px/1.65 ui-monospace,monospace;overflow-wrap:anywhere;white-space:pre-wrap;unicode-bidi:isolate}p{overflow-wrap:anywhere}
+.label{display:block;color:#ff986a;margin:15px 0 5px}strong{font-size:14px;color:#795819;background:#fff2cf;padding:4px 10px;border-radius:6px}
+.Succeeded,.Passed{background:#dcfaec;color:#08613e}.Failed,.Skipped{background:#ffe5df;color:#992c21}
+.line{padding:10px 0;border-top:1px solid #e1e6eb}.line code{max-width:100%}.hero .line{border-color:#37465b;margin-top:16px;padding-bottom:0}
+.summary{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;margin:12px 0 20px}
+.detail{margin:0 0 10px;color:#526379;font-size:13px}.line,.detail{break-inside:avoid}
+@media print{body{background:white}main{width:100%;margin:0}.hero,.hero small,.label{background:white;color:#122239}.hero{border:1px solid #aaa}strong{border:1px solid currentColor}}
+</style></head>
+<body><main><header><b><span>✓</span> Restora</b><small>Verification report</small></header>
+<article class="hero"><section><h1>Backup verification</h1><strong class="Failed">Failed</strong></section>
+<span class="label">Standalone</span><code>s3://backups/extension.sql.gz</code>
+
+<p>Reason · <code>MissingExtension</code></p>
+<p>Check the extension and major version in the approved PostgreSQL runner profile.</p>
+
+
+
+<div class="line"><small>pg_dump_plain · Scope: unknown</small><code>Total 612ms</code></div></article>
+<article><h2>Execution</h2>
+<div class="line">Started <code>2026-12-25T09:42:06.877089Z</code></div>
+<div class="line">Completed <code>2026-12-25T09:42:07.489528Z</code></div>
+<div class="line">Recorded stage <code>Restoring</code></div>
+
+<div class="line">Download <code>1ms</code></div>
+<div class="line">Checksum <code>Computed only</code></div>
+<div class="line">Database restore <code>2ms</code></div>
+</article>
+<article><h2>Data checks</h2>
+Data checks unknown. No check summary available.
+
+</article>
+<article><h2>Artifact details</h2>
+<div class="line">Object age at start <code>0s</code></div>
+<div class="line">Last modified <code>2026-12-25T09:42:06Z</code></div>
+<div class="line">Object version <code>d596ea96-1aa8-4a8d-ab34-8c1104767c02</code></div>
+<div class="line">Recorded digest <code>sha256 dc33a2473861d5c58983963582d4abb2247f1c0a3c26e9a530233944b9997a2d</code></div>
+</article>
+<p class="detail">This test covers the logical dump and the checks shown above. PostgreSQL owners, grants, application access and point-in-time recovery remain unverified. Permanent recovery through Restora requires a trusted custom archive.</p>
+<footer>Restora · This snapshot may contain sensitive storage paths and check values. Review before sharing.</footer></main></body></html>

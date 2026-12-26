@@ -3,7 +3,7 @@
 **In Restora We Trust**
 
 [![CI](https://github.com/madonnaz/restora/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/madonnaz/restora/actions/workflows/ci.yml)
-[Apache 2.0](LICENSE) · [Changelog](CHANGELOG.md) · [Get help](SUPPORT.md)
+[Apache 2.0](LICENSE) · [Changelog](CHANGELOG.md) · [Get help](SUPPORT.md) · [Agent guide](site/public/agents.md) · [llms.txt](site/public/llms.txt)
 
 Restora tests PostgreSQL backups by restoring them in a temporary instance, running data checks and recording the exact artifact and outcome. You can point it at existing S3 dumps with read-only credentials or ask it to create custom-format backups. The Kubernetes operator and standalone CLI share the storage and PostgreSQL code.
 
@@ -14,6 +14,25 @@ The Kubernetes API is `restora.sh/v1alpha1`. Build locally or use [container ima
 [Configuration examples](examples/README.md) · [Helm chart](charts/restora/README.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 Experimental [Percona Server for MySQL verification](examples/percona.md) uses a separate, opt-in runner for full, compressed XtraBackup 8.0 copies and [single-database MySQL SQL dumps](examples/mysql.md). The published PostgreSQL images do not include Percona tools.
+
+## Diagnose a failed check offline
+
+An S3 upload can be seconds old while the newest order is three days old. Compare the synthetic [passing report](site/public/report-recent.json) with the [stale report](site/public/report-stale.json). The latter reached the checking stage and failed on `results[0].reason` with `DataTooOld`. Inspect the JSON locally or give a coding agent the [quick reference](site/public/agents.md) and a synthetic report. No cluster or cloud credentials are needed.
+
+```sh
+make build
+bin/restora report --input site/public/report-stale.json --format html > bin/stale.html
+```
+
+## Recovery readiness in v0.3.0
+
+Use [the v0.3.0 guide](examples/readiness.md) to set per-policy recovery objectives, check readiness from CI, review history offline and configure PostgreSQL extension images. Upgrade CRDs and reverify older backups before relying on automatic selection. Historical checks without a matching rules digest no longer qualify in Kubernetes.
+
+```sh
+make build
+bin/restora gate -n backups --policy payments --output json
+bin/restora history -n backups --policy payments --since 30d --format html > history.html
+```
 
 ## Where to start
 
@@ -27,7 +46,9 @@ Experimental [Percona Server for MySQL verification](examples/percona.md) uses a
 
 ## Try it locally
 
-Use Go 1.26.12 or later, Make, Bash, Docker, OpenSSL and Python 3. The Kubernetes tests also use kubectl and Helm. Run from the repository root.
+Run the [PostgreSQL 17 failure lab](examples/failure-lab/README.md) with `make test-failures` to compare restore-only results against explicit data checks and test recovery selection after failed rechecks.
+
+Use Go 1.26.12 or later, Make, Bash, Docker, OpenSSL, jq, shasum and Python 3. The Kubernetes tests also use kubectl and Helm. Run from the repository root.
 
 ```sh
 make check
@@ -112,15 +133,15 @@ Download the `restora-cli-<commit>` artifact from a [workflow run](https://githu
 
 ## Container images
 
-Pull requests and pushes to `main` run the Go tests, race detector, generated file checks, Helm tests and end-to-end recovery tests. Manual runs only test and build. After all checks pass, pushes to `main` and stable version tags such as `v0.2.0` publish Linux images for AMD64 and ARM64 to GHCR.
+Pull requests and pushes to `main` run the Go tests, race detector, generated file checks, Helm tests and end-to-end recovery tests. Manual runs only test and build. After all checks pass, pushes to `main` and stable version tags such as `v0.3.0` publish Linux images for AMD64 and ARM64 to GHCR.
 
 | Image | Main branch | Example release |
 | --- | --- | --- |
-| `ghcr.io/madonnaz/restora-operator` | `main` | `0.2.0` |
-| `ghcr.io/madonnaz/restora-runner-postgres` | `16-main` | `16-0.2.0` |
-| `ghcr.io/madonnaz/restora-runner-postgres` | `17-main` | `17-0.2.0` |
-| `ghcr.io/madonnaz/restora-runner-postgres` | `18-main` | `18-0.2.0` |
-| `ghcr.io/madonnaz/restora-runner-percona` | `8.0.36-main` | `8.0.36-0.2.0` |
+| `ghcr.io/madonnaz/restora-operator` | `main` | `0.3.0` |
+| `ghcr.io/madonnaz/restora-runner-postgres` | `16-main` | `16-0.3.0` |
+| `ghcr.io/madonnaz/restora-runner-postgres` | `17-main` | `17-0.3.0` |
+| `ghcr.io/madonnaz/restora-runner-postgres` | `18-main` | `18-0.3.0` |
+| `ghcr.io/madonnaz/restora-runner-percona` | `8.0.36-main` | `8.0.36-0.3.0` |
 
 PostgreSQL runners use Alpine 3.24 packages for the server, clients and contrib extensions. The sandbox uses the C locale. Test databases with locale-specific collations or external extensions for compatibility before adoption.
 
@@ -130,7 +151,7 @@ For a specific main build, copy the tags from the [workflow summary](https://git
 
 ## Install from GHCR
 
-The workflow publishes the Helm chart after the images. Copy the exact chart version from the workflow summary. Main builds use a prerelease chart version and select images by commit. A tag such as `v0.2.0` produces chart and image version `0.2.0`. The chart includes all five CRDs. Follow the [chart notes](charts/restora/README.md) for CRD upgrades and namespace permissions.
+The workflow publishes the Helm chart after the images. Copy the exact chart version from the workflow summary. Main builds use a prerelease chart version and select images by commit. A tag such as `v0.3.0` produces chart and image version `0.3.0`. The chart includes all five CRDs. Follow the [chart notes](charts/restora/README.md) for CRD upgrades and namespace permissions.
 
 ```sh
 helm upgrade --install restora oci://ghcr.io/madonnaz/charts/restora \

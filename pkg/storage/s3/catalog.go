@@ -238,6 +238,11 @@ func (s *Store) List(ctx context.Context, policyUID string) ([]Entry, error) {
 }
 
 func (s *Store) LatestVerified(ctx context.Context, policyUID string) (Entry, error) {
+	return s.LatestMatching(ctx, policyUID, "")
+}
+
+// LatestMatching only considers the most recent result for each artifact.
+func (s *Store) LatestMatching(ctx context.Context, policyUID, digest string) (Entry, error) {
 	entries, err := s.List(ctx, policyUID)
 	if err != nil {
 		return Entry{}, err
@@ -251,7 +256,7 @@ func (s *Store) LatestVerified(ctx context.Context, policyUID string) (Entry, er
 		}
 	}
 	for _, e := range entries {
-		if e.Latest != nil && e.Latest.Result.Success {
+		if e.Latest != nil && e.Latest.Result.Success && (digest == "" || e.Latest.Result.ChecksDigest == digest) {
 			return e, nil
 		}
 	}

@@ -30,6 +30,9 @@ spec:
     runOnCreate: true
   verification:
     enabled: true
+    runnerProfile: smoke
+    objectives: {maxBackupAge: 24h, maxVerificationAge: 24h, maxRestoreDuration: 5m}
+    anomalies: {enabled: true}
     checks:
     - name: orders
       rowCount: {table: public.orders, min: 1000}

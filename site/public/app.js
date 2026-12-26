@@ -30,6 +30,35 @@ spec:
       - name: orders
         tableExists: {table: public.orders}
 `,
+  mysql: `apiVersion: restora.sh/v1alpha1
+kind: BackupPolicy
+metadata:
+  name: shop-mysql
+  namespace: backups
+spec:
+  source:
+    existingBackups:
+      match: "*.sql.gz"
+      minAge: 15m
+      format: mysqldump
+      compression: gzip
+      percona: {version: "8.0.36"}
+  storage:
+    ref: external-s3
+    prefix: shop/logical/
+  verification:
+    enabled: true
+    schedule: "0 6 * * *"
+    timeout: 2h
+    scratch:
+      emptyDir:
+        sizeLimit: 150Gi
+    checks:
+      - name: orders
+        sql:
+          query: SELECT COUNT(*) FROM restora.orders
+          expect: {gt: 0}
+`,
   stream: `apiVersion: restora.sh/v1alpha1
 kind: BackupPolicy
 metadata:
@@ -109,9 +138,11 @@ function showPolicy() {
         time +
         " UTC."
       : "Experimental. Enable the Percona runner and size scratch storage for the expanded backup. " +
-        (format === "stream"
-          ? "Use a full compressed XtraBackup stream."
-          : "Select the completed inventory from xbcloud put --md5.");
+        (format === "mysql"
+          ? "Use Restora v0.2.0 or later with a single database."
+          : format === "stream"
+            ? "Use a full compressed XtraBackup stream."
+            : "Select the completed inventory from xbcloud put --md5.");
 }
 
 if ($("#format")) {
@@ -149,52 +180,132 @@ if ($("#run")) {
   const run = $("#run");
   const scenario = $("#scenario");
   const steps = [...document.querySelectorAll("#steps li")];
-  const times = [8, 2, 27, 1];
-  function render(count) {
-    const bad = scenario.value === "bad";
-    const old = scenario.value === "old";
-    $("#fresh").textContent = old ? "Exceeded · 24h" : "24h";
-    $("#fresh").className = old ? "failed" : "";
+  // Recorded times include sandbox setup and cleanup in the total.
+  // SHA-256 was computed while downloading, without an independent sidecar.
+  const cases = {
+    recent: {
+      total: "642ms",
+      actual: "1h ago",
+      explanation: "The latest order falls within the 24-hour window.",
+    },
+    stale: {
+      total: "631ms",
+      actual: "3 days ago",
+      reason: "DataTooOld",
+      explanation:
+        "The restore succeeded. The newest order is 72 hours old, beyond the 24-hour limit. Check the source and export schedule.",
+    },
+    future: {
+      total: "669ms",
+      actual: "3 days ahead",
+      reason: "DataInFuture",
+      explanation:
+        "The newest order is dated after verification started. Check the source clock and time zone.",
+    },
+    extension: {
+      total: "612ms",
+      restore: "2ms",
+      reason: "MissingExtension",
+      explanation:
+        "PostgreSQL could not load an extension. Check the extension and PostgreSQL version in the runner image.",
+    },
+    role: {
+      total: "709ms",
+      restore: "3ms",
+      reason: "MissingRole",
+      explanation:
+        "A row-level security policy references a missing role. Review the roles required by the dump.",
+    },
+    bad: {
+      simulated: true,
+      file: "legacy/payments/0800.sql.gz",
+      total: "38s",
+      age: "16m 30s",
+      reason: "Table missing",
+      measure: "public.orders",
+      actual: "Missing",
+      explanation:
+        "PostgreSQL started, but the orders table is missing. Review the dump filters.",
+    },
+    old: {
+      simulated: true,
+      file: "legacy/payments/previous-day/0500.sql.gz",
+      total: "38s",
+      age: "27h 16m",
+      reason: "BackupTooOld",
+      measure: "Object age limit",
+      actual: "24h",
+      explanation:
+        "The table exists. The S3 upload exceeds the age limit. Check the backup schedule.",
+    },
+  };
+
+  function render(count = steps.length) {
+    const key = scenario.value;
+    const sample = cases[key];
     const done = count === steps.length;
+    const failed = Boolean(sample.reason);
+    const stop = sample.restore ? 2 : key === "bad" ? 3 : -1;
+    const times = sample.simulated
+      ? ["8s", "2s", "27s", "1s"]
+      : ["1ms", "included", sample.restore || "6ms", "3ms"];
     const state = $("#status");
-    state.textContent = done
-      ? old
+    state.textContent = !done
+      ? "Replaying…"
+      : key === "old"
         ? "× Stale"
-        : bad
+        : failed
           ? "× Failed"
-          : "✓ Verified"
-      : count < 0
-        ? "Ready"
-        : "Running…";
-    state.className = done ? (bad || old ? "failed" : "") : "waiting";
-    $("#file").textContent =
-      "legacy/payments/" +
-      (old ? "previous-day/0500" : bad ? "0800" : "0600") +
-      ".sql.gz";
-    $("#age").textContent = old ? "27h 16m" : bad ? "16m 30s" : "2h 16m";
-    $("#elapsed").textContent =
-      count < 0 ? "—" : times.slice(0, count).reduce((a, b) => a + b, 0) + "s";
+          : "✓ Verified";
+    state.className = !done ? "waiting" : failed ? "failed" : "";
+    $("#file").textContent = sample.file || "s3://backups/" + key + ".sql.gz";
+    $("#demo-source").textContent = sample.simulated
+      ? "Simulated example with illustrative timings."
+      : "Recorded with a local v0.3.0 build on synthetic data.";
+    $("#age").textContent = sample.age || "0s";
+    $("#elapsed").textContent = done ? sample.total : "—";
+    steps[1].textContent = sample.simulated
+      ? "Verify SHA-256"
+      : "Compute SHA-256";
+    steps[3].textContent = sample.simulated
+      ? "Check public.orders"
+      : "Check latest order";
     steps.forEach((step, index) => {
-      const error = bad && done && index === 3;
-      step.className = index >= count ? "waiting" : error ? "failed" : "";
-      step.dataset.time = index >= count ? "—" : times[index] + "s";
-      if (index === 3)
-        step.textContent = error
-          ? "public.orders missing"
-          : "Check public.orders";
+      const skipped = stop >= 0 && index > stop;
+      step.className =
+        index >= count || skipped ? "waiting" : index === stop ? "failed" : "";
+      step.dataset.time =
+        index >= count ? "—" : skipped ? "skipped" : times[index];
     });
+    $("#measure").textContent = sample.measure || "Latest order";
+    $("#actual").textContent = done ? sample.actual || "Not checked" : "—";
+    $("#actual").className =
+      !done || sample.restore ? "waiting" : failed ? "failed" : "";
+    $("#reason").textContent = done
+      ? sample.reason || "Passed"
+      : "Replaying steps";
+    $("#reason").className = state.className;
+    $("#explanation").textContent = done
+      ? sample.explanation
+      : steps[count].textContent;
+    const report = $("#full-report");
+    report.hidden = Boolean(sample.simulated);
+    if (sample.simulated) report.removeAttribute("href");
+    else report.href = "report-" + key + ".html";
   }
-  scenario.onchange = () => render(-1);
+
+  scenario.onchange = () => render();
   run.onclick = async () => {
     run.disabled = scenario.disabled = true;
-    render(0);
-    for (let i = 1; i <= steps.length; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 600));
+    const end = cases[scenario.value].restore ? 3 : steps.length;
+    for (let i = 0; i < end; i++) {
       render(i);
+      await new Promise((resolve) => setTimeout(resolve, 450));
     }
+    render();
     run.disabled = scenario.disabled = false;
   };
-  render(4);
+  render();
 }
 
 if ($(".manual")) {

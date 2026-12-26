@@ -1,0 +1,40 @@
+{
+  "checksDigest": "v1:bf5640adb9c1832d8796092a9215ac635574d94f3dfa86aa4828cb6065f6c9b1",
+  "kind": "RestoraVerificationReport",
+  "schemaVersion": 1,
+  "age": "0s",
+  "name": "Standalone",
+  "phase": "Failed",
+  "reason": "ChecksFailed",
+  "stage": "Checking",
+  "scope": "unknown",
+  "location": "s3://backups/future.sql.gz",
+  "versionID": "110734c8-9ca0-4d16-b06b-ec68394019e5",
+  "format": "pg_dump_plain",
+  "checksum": "Computed only",
+  "digest": "sha256 6f7273df5cc4b935c4b587d56a3ecab2ecefd04d4d7dda675887206a9be28ba4",
+  "started": "2026-12-25T09:42:06.112786Z",
+  "finished": "2026-12-25T09:42:06.781318Z",
+  "duration": "669ms",
+  "download": "1ms",
+  "restore": "6ms",
+  "checks": "3ms",
+  "modified": "2026-12-25T09:42:06Z",
+  "summary": {
+    "total": 1,
+    "passed": 0,
+    "failed": 1,
+    "warnings": 0,
+    "skipped": 0
+  },
+  "results": [
+    {
+      "name": "latest-order",
+      "status": "Failed",
+      "expected": ">= 2026-12-24T09:42:06.112786Z and <= 2026-12-25T09:42:06.112786Z",
+      "actual": "2026-12-28T09:42:05.969299Z",
+      "reason": "DataInFuture"
+    }
+  ],
+  "truncated": false
+}

@@ -40,7 +40,7 @@ var (
 )
 
 type options struct {
-	plan, deep                              bool
+	plan, deep, progress                    bool
 	selector                                s3.Selector
 	stats                                   s3.SelectionStats
 	html                                    *htmlreport.Receipt
@@ -91,7 +91,11 @@ func parse(args []string) (o options, err error) {
 		f.StringVar(&o.checksum, "sha256", "", "external SHA-256")
 		f.StringVar(&o.version, "version-id", "", "S3 version ID")
 	}
+	if o.command == "restore" || o.command == "verify" {
+		f.BoolVar(&o.progress, "progress", false, "write transfer progress to stderr")
+	}
 	if o.command == "restore" {
+		f.StringVar(&checkFile, "checks", "", "require matching checks for latest verified selection")
 		f.BoolVar(&o.plan, "plan", false, "preview only")
 		f.BoolVar(&o.latest, "latest-verified", false, "select latest verified backup")
 		f.BoolVar(&o.yes, "yes", false, "confirm restore")
@@ -363,7 +367,11 @@ func (o options) run(ctx context.Context) error {
 			return err
 		}
 	case o.latest:
-		e, err = store.LatestVerified(ctx, o.policyUID)
+		expected := ""
+		if len(o.checks) > 0 {
+			expected = checks.Digest(o.checks)
+		}
+		e, err = store.LatestMatching(ctx, o.policyUID, expected)
 	case path.Base(o.key) == "manifest.json":
 		if o.plan || o.command == "doctor" {
 			e, err = store.Inspect(ctx, o.key)
@@ -395,14 +403,15 @@ func (o options) printEntries(store *s3.Store, entries []s3.Entry) error {
 		return json.NewEncoder(os.Stdout).Encode(entries)
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tPOLICY UID\tCREATED\tSCOPE\tBYTES\tVERIFIED\tMANIFEST")
+	fmt.Fprintln(w, "ID\tPOLICY UID\tCREATED\tSCOPE\tBYTES\tVERIFIED\tMANIFEST\tDATA CHECKS")
 	for _, e := range entries {
-		state := "unknown"
+		state, dataChecks := "unknown", "unknown"
 		if e.Latest != nil {
 			state = fmt.Sprint(e.Latest.Result.Success)
+			dataChecks = e.Latest.Result.Summary.Description()
 		}
 		m := e.Manifest
-		fmt.Fprintf(w, "%q\t%q\t%s\t%s\t%d\t%s\t%s\n", m.ID, m.PolicyUID, m.CreatedAt.Format(time.RFC3339), m.Dump.Scope, e.Object.Size, state, store.URI(e.Key))
+		fmt.Fprintf(w, "%q\t%q\t%s\t%s\t%d\t%s\t%s\t%s\n", m.ID, m.PolicyUID, m.CreatedAt.Format(time.RFC3339), m.Dump.Scope, e.Object.Size, state, store.URI(e.Key), dataChecks)
 	}
 	return w.Flush()
 }
@@ -472,7 +481,11 @@ func (o options) download(ctx context.Context, s *s3.Store, e s3.Entry) (err err
 	}
 	defer f.Close()
 	downloadStarted := time.Now()
-	sum, err := s.DownloadExternal(ctx, e.Object, o.format, f)
+	var dst io.Writer = f
+	if o.progress {
+		dst = io.MultiWriter(f, o.meter("Downloading", e.Object.Size))
+	}
+	sum, err := s.DownloadExternal(ctx, e.Object, o.format, dst)
 	o.downloadDuration = time.Since(downloadStarted)
 	if err != nil {
 		return err
@@ -482,12 +495,18 @@ func (o options) download(ctx context.Context, s *s3.Store, e s3.Entry) (err err
 		if e.Key == "" {
 			e.Object.SHA256 = sum
 		}
+		if o.progress {
+			fmt.Fprintln(os.Stderr, "Restoring and checking in isolated runner")
+		}
 		return o.verify(ctx, s, e, f)
 	}
 	if _, err = f.Seek(0, 0); err != nil {
 		return err
 	}
 	c := postgres.Config{URL: target, Major: o.major, Scratch: dir, OperationUID: rand.Text()}
+	if o.progress {
+		c.RestoreProgress = o.meter("Sending to pg_restore", e.Object.Size)
+	}
 	if err := c.Restore(ctx, f, engine.PostgresCustom); err != nil {
 		return err
 	}

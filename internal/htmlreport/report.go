@@ -37,6 +37,8 @@ type Receipt struct {
 type view struct {
 	Advice        string          `json:"advice,omitempty"`
 	ChecksDigest  string          `json:"checksDigest,omitempty"`
+	RulesDigest   string          `json:"rulesDigest,omitempty"`
+	RunnerProfile string          `json:"runnerProfile,omitempty"`
 	Kind          string          `json:"kind"`
 	SchemaVersion int             `json:"schemaVersion"`
 	UID           string          `json:"uid,omitempty"`
@@ -67,15 +69,21 @@ type view struct {
 }
 
 func (v view) render(w io.Writer, format string) error {
-	v.Advice = report.Advice(v.Reason)
 	v.Kind = "RestoraVerificationReport"
 	v.SchemaVersion = 1
 	if v.Phase == "" {
 		v.Phase = "Pending"
 	}
-	if v.Phase == "Succeeded" && (v.Summary == nil || v.Checksum == "Failed") {
+	if v.Phase == "Succeeded" && v.Checksum == "Failed" {
 		return errors.New("inconsistent verification status")
 	}
+	// An old export may record a successful operation without its check
+	// summary. Preserve it for inspection without asserting a verified pass.
+	if v.Phase == "Succeeded" && v.Summary == nil {
+		v.Phase = "Unknown"
+		v.Reason = "MissingCheckSummary"
+	}
+	v.Advice = report.Advice(v.Reason)
 	if v.Summary != nil {
 		result := report.Result{Version: 1, Operation: "verify", Stage: "Report", Success: v.Phase == "Succeeded", Summary: v.Summary, Reason: "Report"}
 		if err := result.Validate(); err != nil {
@@ -120,7 +128,7 @@ func Verification(w io.Writer, obj *api.Verification, previous *api.Snapshot) er
 
 func ExportVerification(w io.Writer, obj *api.Verification, previous *api.Snapshot, format string) error {
 	s := obj.Status
-	v := view{UID: string(obj.UID), PolicyUID: s.PolicyUID, Name: obj.Namespace + "/" + obj.Name, Phase: s.Phase, Stage: s.Stage, Scope: s.Scope, Checksum: s.Checksum, Download: s.DownloadDuration, Restore: s.RestoreDuration, Checks: s.ChecksDuration, Results: s.Results, Truncated: s.Truncated}
+	v := view{RulesDigest: s.RulesDigest, RunnerProfile: s.RunnerProfile, UID: string(obj.UID), PolicyUID: s.PolicyUID, Name: obj.Namespace + "/" + obj.Name, Phase: s.Phase, Stage: s.Stage, Scope: s.Scope, Checksum: s.Checksum, Download: s.DownloadDuration, Restore: s.RestoreDuration, Checks: s.ChecksDuration, Results: s.Results, Truncated: s.Truncated}
 	if s.StartedAt != nil {
 		v.Started = s.StartedAt.UTC().Format(time.RFC3339)
 	}

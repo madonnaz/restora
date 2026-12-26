@@ -8,6 +8,12 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 out="bin/dist/$version"
 mkdir -p "$out"
+# Keep host account details, extended attributes and AppleDouble files out of archives.
+if [[ $(tar --version) == *bsdtar* ]]; then
+  owners=(--uid 0 --gid 0 --uname root --gname root)
+else
+  owners=(--owner=0 --group=0 --numeric-owner)
+fi
 cp LICENSE README.md "$work/"
 for os in linux darwin windows; do
   for arch in amd64 arm64; do
@@ -21,10 +27,10 @@ for os in linux darwin windows; do
       cyclonedx-gomod bin -json -std -version "v$version" -output "$out/$name.cdx.json" "$work/$binary"
     fi
     if [[ "$os" == windows ]]; then
-      zip -qj "$work/$name.zip" "$work/$binary" "$work/LICENSE" "$work/README.md"
+      zip -Xqj "$work/$name.zip" "$work/$binary" "$work/LICENSE" "$work/README.md"
       mv "$work/$name.zip" "$out/"
     else
-      tar -czf "$out/$name.tar.gz" -C "$work" "$binary" LICENSE README.md
+      COPYFILE_DISABLE=1 tar --format=ustar "${owners[@]}" -czf "$out/$name.tar.gz" -C "$work" "$binary" LICENSE README.md
     fi
   done
 done

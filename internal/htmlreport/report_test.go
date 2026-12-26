@@ -2,6 +2,7 @@ package htmlreport
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 )
@@ -62,5 +63,44 @@ func TestPortableJSON(t *testing.T) {
 	}
 	if err := FromJSON(&buf, strings.NewReader(strings.Replace(s, `"schemaVersion":1`, `"schemaVersion":2`, 1))); err == nil {
 		t.Fatal("accepted future schema")
+	}
+}
+
+// The public JSON examples should reproduce the same evidence offline.
+func TestPublicReports(t *testing.T) {
+	for _, name := range []string{"recent", "stale", "future", "extension", "role"} {
+		t.Run(name, func(t *testing.T) {
+			base := "../../site/public/report-" + name
+			data, err := os.ReadFile(base + ".json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := os.ReadFile(base + ".html")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got bytes.Buffer
+			if err := FromJSON(&got, bytes.NewReader(data)); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got.Bytes(), want) {
+				t.Fatal("published HTML differs from JSON replay")
+			}
+		})
+	}
+}
+
+func TestCheckCoverage(t *testing.T) {
+	const prefix = `{"kind":"RestoraVerificationReport","schemaVersion":1,"name":"old","phase":"Succeeded"`
+	for _, tc := range []struct{ suffix, want, avoid string }{
+		{`}`, "Data checks unknown", ">Succeeded<"},
+		{`,"summary":{"total":0}}`, "Restore only.", "passed"},
+		{`,"summary":{"total":1,"passed":1}}`, "1/1 passed", "Restore only."},
+		{`,"summary":{"total":1,"warnings":1}}`, "1 with warnings", "1/1 passed"},
+	} {
+		var buf bytes.Buffer
+		if err := FromJSON(&buf, strings.NewReader(prefix+tc.suffix)); err != nil || !strings.Contains(buf.String(), tc.want) || strings.Contains(buf.String(), tc.avoid) {
+			t.Fatalf("want %q, avoid %q: %v %s", tc.want, tc.avoid, err, buf.String())
+		}
 	}
 }

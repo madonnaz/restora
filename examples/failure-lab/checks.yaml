@@ -1,0 +1,8 @@
+- name: order-count
+  rowCount: {table: public.orders, min: 100, max: 100}
+- name: order-total
+  sql: {query: "SELECT SUM(amount) FROM public.orders", expect: {eq: 50500}}
+- name: database-identity
+  sql: {query: "SELECT marker FROM public.identity_marker", expect: {eq: 42}}
+- name: latest-order
+  dataFreshness: {table: public.orders, column: created_at, relativeTo: VerificationTime, maxAge: 24h}

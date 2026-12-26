@@ -663,3 +663,48 @@ footer {
     margin-top: 24px;
   }
 }
+
+#demo .bottom {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#demo .history code.waiting {
+  color: #b4c3d6;
+}
+#outcome {
+  margin-top: 18px;
+  padding: 14px 0 0;
+  border-top: 1px solid #37465b;
+  min-height: 6.5em;
+}
+#reason {
+  display: block;
+  color: #6be0b2;
+  overflow-wrap: anywhere;
+}
+#reason.failed {
+  color: #ff997f;
+}
+#reason.waiting {
+  color: #b4c3d6;
+}
+#explanation {
+  display: block;
+  margin-top: 5px;
+  font: 500 15px/1.55 Manrope, sans-serif;
+  color: #e0e8f2;
+}
+#full-report {
+  display: inline-block;
+  margin-top: 16px;
+  color: #fea880;
+}
+#full-report:hover {
+  color: white;
+}
+#full-report[hidden] {
+  display: none;
+}
+#steps li:after {
+  white-space: nowrap;
+}

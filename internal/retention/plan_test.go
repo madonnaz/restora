@@ -81,3 +81,16 @@ func TestDeletionRequiresExplicitConsent(t *testing.T) {
 		}
 	}
 }
+
+func TestKeepLastVerifiedIndependentBudgets(t *testing.T) {
+	rows := []Copy{copyAt("new", 0), copyAt("overlap", 1), copyAt("older", 2), copyAt("oldest", 3)}
+	for i := range rows {
+		rows[i].Verified = true
+		rows[i].Current = i > 0
+	}
+	r := api.Retention{Enabled: ptr.To(true), DryRun: ptr.To(false), KeepLast: 1, KeepLastVerified: ptr.To(api.Count(2))}
+	plan, err := Build(r, rows, now, time.UTC, false)
+	if err != nil || !slices.Equal(plan.Delete, []string{"oldest"}) || plan.Status.RetainedByRule["keepLastVerified"] != 3 {
+		t.Fatal(plan, err)
+	}
+}

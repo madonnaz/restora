@@ -16,6 +16,7 @@ import (
 
 type Settings struct {
 	Runners struct {
+		Profiles map[string]map[string]string
 		Postgres map[string]string
 		Percona  string
 	}

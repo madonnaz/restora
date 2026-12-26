@@ -14,11 +14,11 @@ import (
 )
 
 type Copy struct {
-	UID                      string
-	Created                  time.Time
-	Bytes                    int64
-	Verified, Active, Pinned bool
-	PinnedUntil              string
+	UID                               string
+	Created                           time.Time
+	Bytes                             int64
+	Verified, Current, Active, Pinned bool
+	PinnedUntil                       string
 }
 type Plan struct {
 	Status  api.RetentionStatus
@@ -72,6 +72,7 @@ func Build(r api.Retention, copies []Copy, now time.Time, loc *time.Location, fa
 	if r.KeepLastVerified != nil {
 		verified = int(*r.KeepLastVerified)
 	}
+	current := verified
 	seen := map[string]bool{}
 	for i, c := range list {
 		if c.UID == "" || seen[c.UID] || c.Created.IsZero() || c.Bytes < 0 {
@@ -92,9 +93,16 @@ func Build(r api.Retention, copies []Copy, now time.Time, loc *time.Location, fa
 			mark(c, "pinned")
 			protected = true
 		}
-		if verified > 0 && c.Verified {
+		// Keep the union of historical and current passes. A newer
+		// historical pass must never displace the last usable copy.
+		if verified > 0 && c.Verified || current > 0 && c.Current {
 			mark(c, "keepLastVerified")
-			verified--
+			if verified > 0 && c.Verified {
+				verified--
+			}
+			if current > 0 && c.Current {
+				current--
+			}
 			protected = true
 		}
 		if protected {

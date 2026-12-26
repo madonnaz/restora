@@ -209,8 +209,28 @@ func evaluate(ctx context.Context, s Queryer, c Check, o Options, r *Result) str
 		if err != nil || age <= 0 {
 			return "InvalidCheck"
 		}
-		sql = "SELECT COALESCE(MAX(" + ident(f.Column) + ") >= " + literal(ref.Add(-age).UTC().Format(time.RFC3339Nano)) + "::timestamptz, false) FROM " + table(f.Table)
-		reason = "DataTooOld"
+		// Read one typed scalar. A lower-bound comparison by itself would
+		// accept a clock error or a future sentinel as evidence of freshness.
+		sql = "SELECT COALESCE((EXTRACT(EPOCH FROM MAX(" + ident(f.Column) + ")::timestamptz) * 1000000)::bigint, '-9223372036854775808'::bigint) FROM " + table(f.Table)
+		value, err := s.Check(ctx, sql)
+		if err != nil || value.Integer == nil {
+			return "QueryFailed"
+		}
+		earliest := ref.Add(-age).UTC().Truncate(time.Microsecond)
+		r.Expected = ">= " + earliest.Format(time.RFC3339Nano) + " and <= " + o.VerificationTime.UTC().Format(time.RFC3339Nano)
+		if *value.Integer == math.MinInt64 {
+			r.Actual = "No timestamp"
+			return "DataTooOld"
+		}
+		last := time.UnixMicro(*value.Integer).UTC()
+		r.Actual = last.Format(time.RFC3339Nano)
+		if last.After(o.VerificationTime) {
+			return "DataInFuture"
+		}
+		if last.Before(earliest) {
+			return "DataTooOld"
+		}
+		return ""
 	default:
 		return "InvalidCheck"
 	}

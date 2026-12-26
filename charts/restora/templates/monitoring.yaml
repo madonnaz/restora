@@ -59,6 +59,7 @@ spec:
  (list "BackupFailed" "BackupHealthy" "critical" "The last completed backup failed")
  (list "VerificationFailed" "VerificationHealthy" "critical" "Backup verification failed")
  (list "StorageUnavailable" "StorageReady" "critical" "Backup storage is unavailable")
+ (list "ObjectiveMissed" "ObjectivesMet" "warning" "Recovery objectives were not met")
  (list "ExternalBackupStale" "BackupFresh" "warning" "The external upload exceeds maxAge")
  (list "RetentionFailed" "RetentionHealthy" "warning" "Backup retention failed")
  (list "CheckWarnings" "WarningsPresent" "warning" "Verification reported warnings") }}

@@ -16,11 +16,17 @@ func main() {
 	defer cancel()
 	args := os.Args[1:]
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
-		fmt.Println("restora doctor|backup|list|inspect|verify|restore [--plan]|report|version [--policy NAME | --from s3://bucket/key | --to s3://bucket/prefix/]")
+		fmt.Println("restora gate|history|doctor|backup|list|inspect|verify|restore [--plan]|report|version [--policy NAME | --from s3://bucket/key | --to s3://bucket/prefix/]")
 		return
 	}
 	if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
 		switch args[0] {
+		case "gate":
+			fmt.Println("restora gate --policy NAME[,NAME...] [-n NAMESPACE] [--output json]")
+			return
+		case "history":
+			fmt.Println("restora history (--policy NAME [-n NAMESPACE] | --input DIRECTORY) [--since 30d] [--limit 20] [--format table|html|json]")
+			return
 		case "doctor":
 			fmt.Println(`restora doctor --policy NAME [-n NAMESPACE]
 restora doctor --from s3://bucket/key [--region REGION] [--runner-image IMAGE] [--deep]
@@ -32,11 +38,12 @@ restora doctor --from s3://bucket/key [--region REGION] [--runner-image IMAGE] [
 			return
 		case "restore":
 			fmt.Println(`restora restore --plan --policy NAME [-n NAMESPACE]
-restora restore --plan --from s3://bucket/prefix/ --latest-verified [--policy-uid UID]
+restora restore --plan --from s3://bucket/prefix/ --latest-verified [--policy-uid UID] [--checks FILE]
 restora restore --plan --from s3://bucket/path/manifest.json
   Preview only. Use --output json for structured output.
   To restore, remove --plan and supply --target-url-env NAME for S3
-  or --latest-verified --target-url-secret NAME for Kubernetes.`)
+  or --latest-verified --target-url-secret NAME for Kubernetes.
+  Standalone verify and restore support --progress on stderr.`)
 			return
 		}
 	}
@@ -44,7 +51,7 @@ restora restore --plan --from s3://bucket/path/manifest.json
 		fmt.Println(version.Version)
 		return
 	}
-	if args[0] == "report" {
+	if args[0] == "report" || args[0] == "history" || args[0] == "gate" {
 		os.Exit(clustercli.Execute(ctx, args))
 	}
 	for _, a := range args {

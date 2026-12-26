@@ -43,6 +43,8 @@ func fixtureCopy(name string, sec int64) (*api.Backup, *api.Verification) {
 	b := &api.Backup{ObjectMeta: metadata(name), Spec: api.BackupSpec{PolicyRef: "p"}, Status: api.BackupStatus{OperationStatus: status, Artifact: a, Engine: &api.SourceInfo{MajorVersion: "17"}, Verification: &api.BackupVerification{Phase: "Succeeded", Ref: "check-" + name}}}
 	status.BackupUID = name
 	v := &api.Verification{ObjectMeta: metadata("check-" + name), Status: api.VerificationStatus{OperationStatus: status, Artifact: a.DeepCopy()}}
+	v.Status.Summary = &api.Summary{}
+	v.Status.RulesDigest = RulesDigest(fixturePolicy())
 	return b, v
 }
 
@@ -61,6 +63,7 @@ func TestLatestVerifiedRechecksEvidence(t *testing.T) {
 		t.Fatal(resolved, err)
 	}
 	for _, change := range []func(*api.Verification){
+		func(v *api.Verification) { v.Status.Summary = nil },
 		func(v *api.Verification) { v.Status.Artifact.VersionID = "v2" },
 		func(v *api.Verification) { v.Status.Artifact.SizeBytes++ },
 		func(v *api.Verification) { v.Status.Artifact.Format = "pg_dump_plain" },
@@ -140,7 +143,7 @@ func TestExternalFailureInvalidatesSameKey(t *testing.T) {
 	}
 	failed := a.DeepCopy()
 	failed.Status.Phase = "Failed"
-	got := externalSnapshot([]api.Verification{*failed, *a, *b}, "p")
+	got := externalSnapshot([]api.Verification{*failed, *a, *b}, "p", a.Status.RulesDigest)
 	if got == nil || got.Artifact.URI != b.Status.Artifact.URI {
 		t.Fatal(got)
 	}
@@ -394,6 +397,7 @@ func TestRecheckEnforcesPolicyChecks(t *testing.T) {
 	b, failed := fixtureCopy("new", 2)
 	failed.Status.Phase = "Failed"
 	old, pass := fixtureCopy("old", 1)
+	pass.Status.RulesDigest = RulesDigest(pol)
 	c := verificationFixture(t, pol, b, failed, old, pass)
 	ctx := context.Background()
 	for _, ref := range []api.VerificationSpec{{BackupRef: "new"}, {PolicyRef: "p"}} {
@@ -419,5 +423,48 @@ func TestRecheckEnforcesPolicyChecks(t *testing.T) {
 	var p plan
 	if err := c.resolve(ctx, r, &p); err != nil || p.Task.BackupUID != "old" {
 		t.Fatal(err, p.Task.BackupUID)
+	}
+}
+
+func TestLatestVerifiedRequiresCurrentRules(t *testing.T) {
+	p := fixturePolicy()
+	b, v := fixtureCopy("old", 1)
+	p.Spec.Verification.Checks = []api.Check{{Name: "one", SQL: &api.SQLCheck{Query: "SELECT 1"}}, {Name: "two"}}
+	d := RulesDigest(p)
+	checks := p.Spec.Verification.Checks
+	checks[0], checks[1] = checks[1], checks[0]
+	checks[0].Severity = "Error"
+	p.Spec.TimeZone = "UTC"
+	if RulesDigest(p) != d {
+		t.Fatal("unrelated edits invalidated evidence")
+	}
+	checks[1].SQL.Query = "SELECT 2"
+	if RulesDigest(p) == d {
+		t.Fatal("SQL change ignored")
+	}
+	r := &api.Restore{ObjectMeta: metadata("restore"), Spec: api.RestoreSpec{PolicyRef: "p", Selection: "LatestVerified"}}
+	for _, digest := range []string{"", d, RulesDigest(p)} {
+		v.Status.RulesDigest = digest
+		c := verificationFixture(t, p, b, v)
+		_, err := PreviewRestore(t.Context(), c.Client, r)
+		if (err == nil) != (digest == RulesDigest(p)) {
+			t.Fatalf("%s: %v", digest, err)
+		}
+	}
+}
+func TestProfileRequiresExactMapping(t *testing.T) {
+	c := &Controller{}
+	p := plan{RunnerProfile: "geo"}
+	p.Task.Major = "17"
+	if c.selectImage(&p) == nil {
+		t.Fatal("missing profile accepted")
+	}
+	c.Config.Runners.Profiles = map[string]map[string]string{"geo": {"17": "custom"}}
+	if c.selectImage(&p) != nil || p.RunnerImage != "custom" {
+		t.Fatal(p.RunnerImage)
+	}
+	p.Task.Major = "18"
+	if c.selectImage(&p) == nil {
+		t.Fatal("wrong version accepted")
 	}
 }

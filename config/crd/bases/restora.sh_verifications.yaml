@@ -517,6 +517,10 @@ spec:
                   - status
                   type: object
                 type: array
+              rulesDigest:
+                type: string
+              runnerProfile:
+                type: string
               scope:
                 type: string
               stage:

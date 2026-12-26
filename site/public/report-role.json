@@ -1,0 +1,23 @@
+{
+  "advice": "Check role references in policies, functions and grants. Owners and ACLs are outside the restore scope.",
+  "kind": "RestoraVerificationReport",
+  "schemaVersion": 1,
+  "age": "0s",
+  "name": "Standalone",
+  "phase": "Failed",
+  "reason": "MissingRole",
+  "stage": "Restoring",
+  "scope": "unknown",
+  "location": "s3://backups/role.sql.gz",
+  "versionID": "96ab09e2-7654-44e9-9e6e-ce9d047ec530",
+  "format": "pg_dump_plain",
+  "checksum": "Computed only",
+  "digest": "sha256 262e9b2119e108074ec4f6dc655924539a8977b5ae2dc3a03d0c3de617f23889",
+  "started": "2026-12-25T09:42:07.587747Z",
+  "finished": "2026-12-25T09:42:08.296971Z",
+  "duration": "709ms",
+  "download": "1ms",
+  "restore": "3ms",
+  "modified": "2026-12-25T09:42:07Z",
+  "truncated": false
+}

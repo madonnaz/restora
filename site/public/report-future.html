@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Restora · Standalone · Failed</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f7f6;color:#122239;font:15px/1.55 system-ui,sans-serif}
+main{width:min(92%,760px);margin:36px auto}header,section,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:20px}b{font-size:23px;letter-spacing:-.7px}b span{color:#ed490c}
+small,footer{color:#526379;font-size:13px}article{padding:clamp(16px,4vw,30px);margin-bottom:16px;background:white;border-radius:14px;border:1px solid #dfe4ea}
+.hero{background:#122239;color:white;border:0}.hero small{color:#bfcddd}h1,h2{margin:0;font-size:20px;letter-spacing:-.4px}h2{font-size:17px;margin-bottom:12px}
+code,.label{font:13px/1.65 ui-monospace,monospace;overflow-wrap:anywhere;white-space:pre-wrap;unicode-bidi:isolate}p{overflow-wrap:anywhere}
+.label{display:block;color:#ff986a;margin:15px 0 5px}strong{font-size:14px;color:#795819;background:#fff2cf;padding:4px 10px;border-radius:6px}
+.Succeeded,.Passed{background:#dcfaec;color:#08613e}.Failed,.Skipped{background:#ffe5df;color:#992c21}
+.line{padding:10px 0;border-top:1px solid #e1e6eb}.line code{max-width:100%}.hero .line{border-color:#37465b;margin-top:16px;padding-bottom:0}
+.summary{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;margin:12px 0 20px}
+.detail{margin:0 0 10px;color:#526379;font-size:13px}.line,.detail{break-inside:avoid}
+@media print{body{background:white}main{width:100%;margin:0}.hero,.hero small,.label{background:white;color:#122239}.hero{border:1px solid #aaa}strong{border:1px solid currentColor}}
+</style></head>
+<body><main><header><b><span>✓</span> Restora</b><small>Verification report</small></header>
+<article class="hero"><section><h1>Backup verification</h1><strong class="Failed">Failed</strong></section>
+<span class="label">Standalone</span><code>s3://backups/future.sql.gz</code>
+
+<p>Reason · <code>ChecksFailed</code></p>
+
+
+<p>Executed checks · <code>v1:bf5640adb9c1832d8796092a9215ac635574d94f3dfa86aa4828cb6065f6c9b1</code></p>
+
+<div class="line"><small>pg_dump_plain · Scope: unknown</small><code>Total 669ms</code></div></article>
+<article><h2>Execution</h2>
+<div class="line">Started <code>2026-12-25T09:42:06.112786Z</code></div>
+<div class="line">Completed <code>2026-12-25T09:42:06.781318Z</code></div>
+<div class="line">Recorded stage <code>Checking</code></div>
+
+<div class="line">Download <code>1ms</code></div>
+<div class="line">Checksum <code>Computed only</code></div>
+<div class="line">Database restore <code>6ms</code></div>
+<div class="line">Data checks <code>3ms</code></div></article>
+<article><h2>Data checks</h2>
+<div class="summary"><span>0 passed</span><span>1 failed</span><span>0 warnings</span><span>0 skipped</span></div>
+<div class="line"><code>latest-order</code><strong class="Failed">Failed</strong></div>
+<p class="detail">Expected <code>&gt;= 2026-12-24T09:42:06.112786Z and &lt;= 2026-12-25T09:42:06.112786Z</code>  · Actual <code>2026-12-28T09:42:05.969299Z</code> DataInFuture</p>
+</article>
+<article><h2>Artifact details</h2>
+<div class="line">Object age at start <code>0s</code></div>
+<div class="line">Last modified <code>2026-12-25T09:42:06Z</code></div>
+<div class="line">Object version <code>110734c8-9ca0-4d16-b06b-ec68394019e5</code></div>
+<div class="line">Recorded digest <code>sha256 6f7273df5cc4b935c4b587d56a3ecab2ecefd04d4d7dda675887206a9be28ba4</code></div>
+</article>
+<p class="detail">This test covers the logical dump and the checks shown above. PostgreSQL owners, grants, application access and point-in-time recovery remain unverified. Permanent recovery through Restora requires a trusted custom archive.</p>
+<footer>Restora · This snapshot may contain sensitive storage paths and check values. Review before sharing.</footer></main></body></html>

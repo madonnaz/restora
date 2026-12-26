@@ -8,7 +8,6 @@ import (
 
 	api "github.com/madonnaz/restora/api/v1alpha1"
 	"github.com/madonnaz/restora/internal/controller"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -78,7 +77,21 @@ func (o options) preview(ctx context.Context, c client.Client, out io.Writer) in
 			data["verificationEnabled"] = v.Enabled
 			data["scratch"] = v.Scratch
 			data["checkCount"] = len(v.Checks)
-
+			data["runnerProfile"] = v.RunnerProfile
+			data["objectives"] = v.Objectives
+			data["rulesDigest"] = controller.RulesDigest(&p, storage)
+			if v.Enabled {
+				list, err := verificationList(ctx, c, o.namespace)
+				if err != nil {
+					return apiError(ctx, err)
+				}
+				g := evaluate(&p, records(&p, list), time.Now(), storage)
+				data["verificationReasons"] = g.Reasons
+				data["warnings"] = g.Warnings
+				if g.Status != "PASS" {
+					code = 1
+				}
+			}
 		}
 		if x := p.Spec.Source.ExistingBackups; x != nil {
 			data["selector"] = x
@@ -92,16 +105,4 @@ func (o options) preview(ctx context.Context, c client.Client, out io.Writer) in
 		return fail(1, "cannot write preview")
 	}
 	return code
-}
-
-func policyStorage(ctx context.Context, c client.Reader, p *api.BackupPolicy) (*api.BackupStorage, error) {
-	if p.Spec.Storage.Ref == "" {
-		return nil, nil
-	}
-	var storage api.BackupStorage
-	err := c.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: string(p.Spec.Storage.Ref)}, &storage)
-	if apierrors.IsNotFound(err) {
-		return nil, nil
-	}
-	return &storage, err
 }

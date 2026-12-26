@@ -6,8 +6,11 @@
     <title>Quick start — Restora</title>
     <meta
       name="description"
-      content="Verify PostgreSQL backups from S3 with a real restore and data checks. Run Restora on Kubernetes or locally with Docker."
+      content="Run a local PostgreSQL restore test, verify a read-only S3 dump and schedule Kubernetes checks with Restora."
     />
+    <link rel="sitemap" type="application/xml" href="sitemap.xml" />
+    <link rel="canonical" href="https://madonnaz.github.io/restora/docs.html" />
+    <link rel="alternate" type="text/plain" href="llms.txt" title="Documentation index for agents" />
     <link rel="icon" href="restora.png" />
     <link rel="stylesheet" href="style.css" />
     <script defer src="app.js"></script>
@@ -44,7 +47,8 @@
         <h1>Quick start</h1>
         <p>
           Try a disposable PostgreSQL backup locally, then configure a scheduled
-          check in a test cluster.
+          check in a test cluster. See the <a href="agents.md">agent quick reference</a>
+          for read-only diagnostics and version requirements.
         </p>
         <h2 id="local">Run a local recovery test</h2>
         <p>
@@ -66,6 +70,12 @@ make e2e-standalone PG=17</code></pre>
           The test creates, verifies and restores a backup. It also checks that
           a timeout invalidates an earlier success. Use <code>PG=16</code> or
           <code>PG=18</code> to test another supported version.
+        </p>
+        <p>
+          Try the <a href="https://github.com/madonnaz/restora/tree/main/examples/failure-lab">PostgreSQL 17 failure lab</a>
+          to see how a missing row or a wrong database can pass a restore-only test.
+          A report with zero data checks confirms only the restore. Missing check
+          evidence leaves data quality unknown.
         </p>
         <h2 id="s3">Verify an existing S3 backup</h2>
         <p>
@@ -190,7 +200,12 @@ kubectl -n backups get verifications</code></pre>
             >recovery examples</a
           >.
         </p>
-        <h2 id="percona">Experimental Percona support</h2>
+        <h2 id="percona">Experimental MySQL and Percona support</h2>
+        <p>
+          Development builds also accept single-database MySQL dumps in plain
+          SQL or gzip format. Use the matching operator, CRDs and Percona runner.
+          See the <a href="https://github.com/madonnaz/restora/blob/main/examples/mysql.md">MySQL guide</a>.
+        </p>
         <p>
           For Percona Server for MySQL 8.0.36, set
           <code>runners.percona</code> to the matching runner image. Verify
@@ -206,6 +221,27 @@ kubectl -n backups get verifications</code></pre>
             >Percona setup guide</a
           >
           before enabling it.
+        </p>
+        <h2 id="reports">Offline reports and previews</h2>
+        <p>
+          Explore the <a href="index.html#demo">verification demo</a> or open
+          a recorded PostgreSQL report from a development build with synthetic data.
+          Compare <a href="report-recent.html">recent orders</a>,
+          <a href="report-stale.html">stale orders</a> and
+          <a href="report-future.html">future timestamps</a>.
+          A <a href="report-extension.html">missing extension</a> or
+          <a href="report-role.html">missing role</a> stops the restore before
+          the data checks can run.
+          For machine-readable examples, see the <a href="agents.md">agent guide</a>
+          or compare the <a href="report-recent.json">passing JSON report</a>
+          with the <a href="report-stale.json">failed JSON report</a>.
+        </p>
+        <p>
+          With v0.2.0 or later, run <code>restora report -n backups --policy payments --latest &gt; report.html</code>
+          to open a recorded verification in your browser. Add <code>--format json</code>
+          for structured output. Reports may contain sensitive check values.
+          Use <code>restora doctor -n backups --policy payments</code> to inspect readiness
+          or <code>restora restore -n backups --plan --policy payments</code> to preview recovery.
         </p>
         <h2 id="monitoring">Monitor scheduled checks</h2>
         <p>
@@ -243,6 +279,7 @@ kubectl -n backups get verifications</code></pre>
           ><img src="restora.png" alt="" />Restora</a
         ><small>Open source · Apache 2.0 · v1alpha1</small
         ><a href="docs.html">Docs</a
+        ><a href="llms.txt">llms.txt</a
         ><a href="https://github.com/madonnaz/restora/issues">Issues ↗</a>
       </div>
     </footer>

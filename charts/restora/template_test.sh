@@ -36,7 +36,7 @@ grep -q 'chatID: -1001234567890' "$tmp/all"
 grep -q 'slackConfigs:' "$tmp/all"
 grep -q 'urlSecret:' "$tmp/all"
 test "$(grep -c 'sendResolved: true' "$tmp/all")" = 3
-test "$(grep -c 'alert: Restora' "$tmp/all")" = 10
+test "$(grep -c 'alert: Restora' "$tmp/all")" = 11
 grep -q 'restora.json: |' "$tmp/all"
 grep -q '"uid": "restora-recovery"' "$tmp/all"
 if helm template smoke "$chart" --set monitoring.notifications.enabled=true >/dev/null 2>&1; then exit 1; fi

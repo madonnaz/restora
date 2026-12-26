@@ -111,6 +111,7 @@ func TestSandboxResult(t *testing.T) {
 		{strings.Replace(success, "{", `{"checksDigest":"wrong",`, 1), nil, 0, false},
 		{strings.Replace(success, "{", `{"checksDigest":"`+checks.Digest(nil)+`",`, 1), nil, 0, true},
 		{success, nil, 1, false},
+		{strings.Replace(success, `"total":0`, `"total":1,"passed":1`, 1), nil, 1, false},
 		{success, errDocker, 0, false},
 		{"private stderr", errDocker, 0, false},
 	} {

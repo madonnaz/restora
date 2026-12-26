@@ -131,3 +131,28 @@ func TestPreviewGuards(t *testing.T) {
 		t.Fatal(output.String())
 	}
 }
+
+func TestVerificationCoverage(t *testing.T) {
+	for _, tc := range []struct {
+		summary *api.Summary
+		want    string
+	}{
+		{nil, "unknown"},
+		{&api.Summary{}, "none"},
+		{&api.Summary{Total: 1, Passed: 1}, "1/1 passed"},
+		{&api.Summary{Total: 1, Warnings: 1}, "0/1 passed, 0 failed, 1 with warnings, 0 skipped"},
+	} {
+		v := &api.Verification{}
+		v.Status.Summary = tc.summary
+		if got := describe(v).DataChecks; got != tc.want {
+			t.Fatal(got)
+		}
+		for _, format := range []string{"table", "html"} {
+			var out strings.Builder
+			h := historyReport{Runs: []historyRow{{Summary: tc.summary}}}
+			if (options{output: format}).writeHistory(&out, h) != 0 || !strings.Contains(out.String(), tc.want) {
+				t.Fatal(out.String())
+			}
+		}
+	}
+}

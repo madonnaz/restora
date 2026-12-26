@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/madonnaz/restora/internal/observability"
+	"github.com/madonnaz/restora/internal/readiness"
 	core "k8s.io/api/core/v1"
 	"sort"
 	"strings"
@@ -103,9 +104,13 @@ func (c *Controller) policy(ctx context.Context, p *api.BackupPolicy) (ctrl.Resu
 	external := spec.Source.ExistingBackups != nil
 	set("Suspended", truth(spec.Suspend), map[bool]string{true: "Suspended", false: "Active"}[spec.Suspend])
 	set("StorageReady", "True", "Configured")
+	var st api.BackupStorage
 	if spec.Storage.Ref != "" {
-		var st api.BackupStorage
-		if e := c.Get(ctx, key(p, string(spec.Storage.Ref)), &st); e != nil {
+		if e := c.direct().Get(ctx, key(p, string(spec.Storage.Ref)), &st); e != nil || st.DeletionTimestamp != nil {
+			if e != nil && !ae.IsNotFound(e) {
+				return poll, e
+			}
+			s.LastVerifiedBackup = nil
 			set("StorageReady", "False", "StorageNotFound")
 			set("Ready", "False", "StorageNotFound")
 			if spec.Suspend {
@@ -114,6 +119,7 @@ func (c *Controller) policy(ctx context.Context, p *api.BackupPolicy) (ctrl.Resu
 			return save()
 		}
 		if !external && st.Spec.AccessMode == "ReadOnly" {
+			s.LastVerifiedBackup = nil
 			set("StorageReady", "False", "ReadOnlyStorage")
 			set("Ready", "False", "ReadOnlyStorage")
 			if spec.Suspend {
@@ -121,8 +127,10 @@ func (c *Controller) policy(ctx context.Context, p *api.BackupPolicy) (ctrl.Resu
 			}
 			return save()
 		}
-		if r := meta.FindStatusCondition(st.Status.Conditions, "Ready"); r != nil {
+		if r := meta.FindStatusCondition(st.Status.Conditions, "Ready"); r != nil && r.ObservedGeneration == st.Generation && st.Status.ObservedGeneration == st.Generation {
 			set("StorageReady", string(r.Status), r.Reason)
+		} else {
+			set("StorageReady", "Unknown", "StoragePending")
 		}
 	}
 	var bl api.BackupList
@@ -164,9 +172,7 @@ func (c *Controller) policy(ctx context.Context, p *api.BackupPolicy) (ctrl.Resu
 	}
 	// Attempts are ordered by request time, outcomes by completion time,
 	// and available copies by the snapshot timestamp.
-	sort.Slice(vs, func(i, j int) bool {
-		return newerResult(vs[i].Status.OperationStatus, vs[j].Status.OperationStatus, vs[i].ObjectMeta, vs[j].ObjectMeta)
-	})
+	OrderResults(vs)
 	latest := completedChecks(vs, uid)
 	haveV := false
 	var lastCheck *api.Verification
@@ -190,6 +196,10 @@ func (c *Controller) policy(ctx context.Context, p *api.BackupPolicy) (ctrl.Resu
 	if !enabled {
 		set("VerificationHealthy", "Unknown", "Disabled")
 	}
+	digest := RulesDigest(p, &st)
+	if lastCheck != nil && lastCheck.Status.Phase == "Succeeded" && lastCheck.Status.RulesDigest != digest && enabled {
+		set("VerificationHealthy", "False", "ChecksChanged")
+	}
 	s.LastVerifiedBackup = nil
 	if external {
 		s.LastModified = nil
@@ -203,10 +213,11 @@ func (c *Controller) policy(ctx context.Context, p *api.BackupPolicy) (ctrl.Resu
 			set("BackupFresh", "Unknown", "Pending")
 		}
 		if s.LastModified != nil && spec.Source.ExistingBackups.MaxAge != "" {
-			fresh := time.Since(s.LastModified.Time) <= scheduler.Duration(spec.Source.ExistingBackups.MaxAge, 0)
+			age := time.Since(s.LastModified.Time)
+			fresh := age >= 0 && age <= scheduler.Duration(spec.Source.ExistingBackups.MaxAge, 0)
 			set("BackupFresh", truth(fresh), map[bool]string{true: "Fresh", false: "BackupTooOld"}[fresh])
 		}
-		s.LastVerifiedBackup = externalSnapshot(vs, uid)
+		s.LastVerifiedBackup = externalSnapshot(vs, uid, digest)
 	} else {
 		s.LastModified = nil
 		s.AgeSource = ""
@@ -225,7 +236,7 @@ func (c *Controller) policy(ctx context.Context, p *api.BackupPolicy) (ctrl.Resu
 			haveB = true
 			set("BackupHealthy", truth(b.Status.Phase == "Succeeded"), b.Status.Phase)
 		}
-		if unavailable(b) || b.Status.Phase != "Succeeded" || b.Status.Artifact == nil {
+		if b.DeletionTimestamp != nil || unavailable(b) || b.Status.Phase != "Succeeded" || b.Status.Artifact == nil {
 			continue
 		}
 		if newest == nil {
@@ -242,7 +253,7 @@ func (c *Controller) policy(ctx context.Context, p *api.BackupPolicy) (ctrl.Resu
 					set("VerificationHealthy", "False", "ArtifactChanged")
 				}
 			}
-			if b.Status.Verification.Phase == "Succeeded" && s.LastVerifiedBackup == nil {
+			if b.Status.Verification.Phase == "Succeeded" && currentEvidence(v, digest) && s.LastVerifiedBackup == nil {
 				s.LastVerifiedBackup = snapshot(b)
 				s.LastVerifiedBackup.VerifiedAt = v.Status.CompletedAt
 				s.LastVerifiedBackup.Checks = v.Status.Summary
@@ -274,6 +285,28 @@ func (c *Controller) policy(ctx context.Context, p *api.BackupPolicy) (ctrl.Resu
 		s.LastSuccessfulBackup = snapshot(newest)
 	}
 	now := time.Now().UTC()
+	set("ObjectivesMet", "Unknown", "Disabled")
+	set("AnomalyDetected", "Unknown", "Disabled")
+	if enabled {
+		settings := spec.Verification
+		if settings.Objectives != nil {
+			selected := VerifiedRun(vs, s.LastVerifiedBackup, uid, digest)
+			reasons := readiness.Objectives(now, settings.Objectives, s.LastVerifiedBackup, selected)
+			if len(reasons) > 0 {
+				set("ObjectivesMet", "False", reasons[0])
+			} else {
+				set("ObjectivesMet", "True", "WithinLimits")
+			}
+		}
+		if settings.Anomalies != nil && settings.Anomalies.Enabled && lastCheck != nil && lastCheck.Status.RulesDigest == digest {
+			if alerts := readiness.Anomalies(vs); len(alerts) > 0 {
+				set("AnomalyDetected", "True", alerts[0])
+				set("WarningsPresent", "True", alerts[0])
+			} else {
+				set("AnomalyDetected", "False", "NoAlert")
+			}
+		}
+	}
 	for _, verify := range []bool{false, true} {
 		var cfg api.Schedule
 		cursor, tag, busy := &s.NextBackupTime, "bk", busyB
@@ -336,7 +369,9 @@ func (c *Controller) policy(ctx context.Context, p *api.BackupPolicy) (ctrl.Resu
 					if verify && b != nil && spec.Verification.SkipAlreadyVerified && b.Status.Verification != nil && b.Status.Verification.Phase == "Succeeded" {
 						// Only skip when the configuration of the previous verification is identical.
 						v := latest[string(b.UID)]
-						if v != nil && !timeDependent(spec.Verification.Checks) && c.sameVerification(ctx, v, b, p) {
+						limits := spec.Verification.Objectives
+						needsRecheck := limits != nil && limits.MaxVerificationAge != "" && (v == nil || v.Status.CompletedAt.IsZero() || slot.Next.Sub(v.Status.CompletedAt.Time) > scheduler.Duration(limits.MaxVerificationAge, 0))
+						if currentEvidence(v, digest) && !needsRecheck && !timeDependent(spec.Verification.Checks) && c.sameVerification(ctx, v, b, p) {
 							*cursor = &m.Time{Time: slot.Next}
 							continue
 						}
@@ -349,14 +384,17 @@ func (c *Controller) policy(ctx context.Context, p *api.BackupPolicy) (ctrl.Resu
 		}
 		*cursor = &m.Time{Time: slot.Next}
 	}
-	if err := c.cleanup(ctx, p, bs, vs, meta.IsStatusConditionFalse(s.Conditions, "VerificationHealthy")); err != nil {
+	if err := c.cleanup(ctx, p, bs, vs, digest, meta.IsStatusConditionFalse(s.Conditions, "VerificationHealthy")); err != nil {
 		return poll, err
 	}
 	val, reason := "True", "Healthy"
+	if condition := meta.FindStatusCondition(s.Conditions, "StorageReady"); condition != nil && condition.Status == m.ConditionUnknown {
+		val, reason = "Unknown", condition.Reason
+	}
 	if !external && (!haveB || newest == nil) || enabled && (!haveV || s.LastVerifiedBackup == nil) || external && spec.Source.ExistingBackups.MaxAge != "" && s.LastModified == nil {
 		val, reason = "Unknown", "Pending"
 	}
-	for _, k := range []string{"RetentionHealthy", "BackupFresh", "VerificationHealthy", "BackupHealthy", "StorageReady"} {
+	for _, k := range []string{"ObjectivesMet", "RetentionHealthy", "BackupFresh", "VerificationHealthy", "BackupHealthy", "StorageReady"} {
 		if meta.IsStatusConditionFalse(s.Conditions, k) {
 			val, reason = "False", metaReason(s.CommonStatus, k)
 		}
@@ -396,6 +434,8 @@ func (c *Controller) sameVerification(ctx context.Context, v *api.Verification, 
 	if c.resolve(ctx, candidate, &next) != nil {
 		return false
 	}
-	next.RunnerImage = c.image(next.Task.Major)
+	if c.selectImage(&next) != nil {
+		return false
+	}
 	return equal(prev, next)
 }

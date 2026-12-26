@@ -17,3 +17,10 @@ Stop automatic retries. Record the operation UID and inspect the target with a d
 ## Manual verification
 
 A verification by backup name inherits the policy checks. Additional checks need distinct names. A conflicting definition fails with PolicyCheckConflict. After upgrading from a development build, rerun verification on the copies you intend to use before relying on old results or enabling deletion.
+
+
+## Interpreting standalone verification
+
+The CLI table shows data checks separately from the restore outcome. `none` means zero checks ran. `unknown` means the summary is missing. A historical successful operation without a summary in Kubernetes or a portable report is shown as `Unknown` with `MissingCheckSummary`. Retest it before relying on it. A malformed runner receipt is rejected.
+
+For JSON automation check the process exit code and require a complete result. Missing objects or selection misses return 6 (`NoMatchingArtifact`). Storage permission errors return 1 (`StorageAccessDenied`). A trusted checksum mismatch returns 1 (`ChecksumMismatch`). These failures can occur before a receipt is produced. Check stderr and the object version, permissions or digest before retrying. A denied request cannot establish whether the key exists. See the [failure lab](examples/failure-lab/README.md).

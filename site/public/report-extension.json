@@ -1,0 +1,23 @@
+{
+  "advice": "Check the extension and major version in the approved PostgreSQL runner profile.",
+  "kind": "RestoraVerificationReport",
+  "schemaVersion": 1,
+  "age": "0s",
+  "name": "Standalone",
+  "phase": "Failed",
+  "reason": "MissingExtension",
+  "stage": "Restoring",
+  "scope": "unknown",
+  "location": "s3://backups/extension.sql.gz",
+  "versionID": "d596ea96-1aa8-4a8d-ab34-8c1104767c02",
+  "format": "pg_dump_plain",
+  "checksum": "Computed only",
+  "digest": "sha256 dc33a2473861d5c58983963582d4abb2247f1c0a3c26e9a530233944b9997a2d",
+  "started": "2026-12-25T09:42:06.877089Z",
+  "finished": "2026-12-25T09:42:07.489528Z",
+  "duration": "612ms",
+  "download": "1ms",
+  "restore": "2ms",
+  "modified": "2026-12-25T09:42:06Z",
+  "truncated": false
+}

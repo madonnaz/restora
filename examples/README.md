@@ -1,5 +1,7 @@
 # Configuration examples
 
+See [recovery readiness](readiness.md) for rule changes, objectives, runner profiles, SQL checks, history and the deployment gate.
+
 For logical dumps, see [MySQL verification](mysql.md). For physical MySQL backups, see [Percona Server verification](percona.md). The workflows below use PostgreSQL.
 
 Use the [installation instructions](../README.md#install-from-source) first. These examples target the `backups` namespace. Choose one workflow. Applying every file would schedule jobs and request restores.

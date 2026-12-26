@@ -1,0 +1,38 @@
+{
+  "checksDigest": "v1:bf5640adb9c1832d8796092a9215ac635574d94f3dfa86aa4828cb6065f6c9b1",
+  "kind": "RestoraVerificationReport",
+  "schemaVersion": 1,
+  "age": "0s",
+  "name": "Standalone",
+  "phase": "Succeeded",
+  "stage": "Checking",
+  "scope": "unknown",
+  "location": "s3://backups/recent.sql.gz",
+  "versionID": "697e5339-1daf-4a11-81d4-6275d320567a",
+  "format": "pg_dump_plain",
+  "checksum": "Computed only",
+  "digest": "sha256 582ebd4b11a98ef182905bd5b68da77cfa9aeaf2232d62e1da5a38f51777449e",
+  "started": "2026-12-25T09:42:04.424013Z",
+  "finished": "2026-12-25T09:42:05.066415Z",
+  "duration": "642ms",
+  "download": "1ms",
+  "restore": "6ms",
+  "checks": "3ms",
+  "modified": "2026-12-25T09:42:04Z",
+  "summary": {
+    "total": 1,
+    "passed": 1,
+    "failed": 0,
+    "warnings": 0,
+    "skipped": 0
+  },
+  "results": [
+    {
+      "name": "latest-order",
+      "status": "Passed",
+      "expected": ">= 2026-12-24T09:42:04.424013Z and <= 2026-12-25T09:42:04.424013Z",
+      "actual": "2026-12-25T08:42:04.297634Z"
+    }
+  ],
+  "truncated": false
+}

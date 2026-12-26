@@ -1,0 +1,35 @@
+# Restora
+
+> Open-source PostgreSQL backup verification with real test restores, SQL checks and offline reports. Run a standalone Docker CLI or a Kubernetes operator. Existing S3 dumps can be verified with read-only storage access and no production database connection.
+
+## Start here
+
+- [Agent quick reference](https://madonnaz.github.io/restora/agents.md) — commands, version boundaries, interpretation and safeguards.
+- [Releases](https://github.com/madonnaz/restora/releases) — published versions and signed CLI assets. Match the installed binary to its tag.
+- [v0.2.0 reference](https://raw.githubusercontent.com/madonnaz/restora/v0.2.0/README.md) — stable baseline for reports, doctor and restore previews.
+- [Changelog](https://raw.githubusercontent.com/madonnaz/restora/main/CHANGELOG.md) — check for unreleased changes before recommending a command.
+
+## Current source tree
+
+- [Local Docker recovery test](https://madonnaz.github.io/restora/docs.html#local) — synthetic PostgreSQL and MinIO data.
+- [Read-only S3 storage](https://raw.githubusercontent.com/madonnaz/restora/main/examples/storage-readonly.yaml) — Secret references.
+- [Existing PostgreSQL policy](https://raw.githubusercontent.com/madonnaz/restora/main/examples/existing-postgres.yaml) — gzip SQL, checksum sidecar and schedule.
+- [Recovery objectives and history](https://raw.githubusercontent.com/madonnaz/restora/main/examples/readiness.md) — v0.3.0 features including gate, rule changes and anomaly warnings.
+- [Experimental MySQL logical verification](https://raw.githubusercontent.com/madonnaz/restora/main/examples/mysql.md) — single database.
+- [Experimental Percona physical verification](https://raw.githubusercontent.com/madonnaz/restora/main/examples/percona.md) — xbstream and xbcloud.
+- [Helm chart](https://raw.githubusercontent.com/madonnaz/restora/main/charts/restora/README.md) — CRD upgrades and namespace access.
+- [Monitoring](https://raw.githubusercontent.com/madonnaz/restora/main/charts/restora/MONITORING.md) — metrics and alerts.
+- [Troubleshooting](https://raw.githubusercontent.com/madonnaz/restora/main/SUPPORT.md) — failed checks and environment issues.
+- [Security boundaries](https://raw.githubusercontent.com/madonnaz/restora/main/SECURITY.md) — isolation and sensitive data.
+- [PostgreSQL 17 failure lab](https://raw.githubusercontent.com/madonnaz/restora/main/examples/failure-lab/README.md) — reproduce missing rows, wrong identity, damaged archives and revocation.
+
+## Sample JSON for offline diagnosis
+
+- [Successful test](https://madonnaz.github.io/restora/report-recent.json) — synthetic PostgreSQL dump with a recent order.
+- [Failed freshness check](https://madonnaz.github.io/restora/report-stale.json) — compare object age and latest row timestamp.
+- [Failed restore](https://madonnaz.github.io/restora/report-extension.json) — missing PostgreSQL extension.
+
+## Optional
+
+- [Synthetic report with stale orders](https://madonnaz.github.io/restora/report-stale.html) — a successful restore can still fail a data check.
+- [Source and contribution map](https://raw.githubusercontent.com/madonnaz/restora/main/AGENTS.md) — code locations and tests.

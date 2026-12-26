@@ -51,7 +51,7 @@ func TestCleanupReservations(t *testing.T) {
 	}
 	check := func(want int) {
 		t.Helper()
-		if err := c.cleanup(ctx, p, list(), nil, false); err != nil {
+		if err := c.cleanup(ctx, p, list(), nil, RulesDigest(p), false); err != nil {
 			t.Fatal(err)
 		}
 		var jobs batch.JobList

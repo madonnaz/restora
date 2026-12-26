@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -77,6 +78,13 @@ func TestAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	for label, mutate := range map[string]func(*BackupPolicy){
+		"empty-objectives": func(p *BackupPolicy) { p.Spec.Verification.Objectives = &RecoveryObjectives{} },
+		"zero-objective":   func(p *BackupPolicy) { p.Spec.Verification.Objectives = &RecoveryObjectives{MaxBackupAge: "0s"} },
+		"percona-profile": func(p *BackupPolicy) {
+			p.Spec.Source.ExistingBackups.ExternalFormat = ExternalFormat{Format: "xbstream", Percona: &PerconaVersion{Version: "8.0.36"}}
+			p.Spec.Verification.Checks = nil
+			p.Spec.Verification.RunnerProfile = "postgis"
+		},
 		"mysql-with-postgres": func(p *BackupPolicy) {
 			p.Spec.Source.ExistingBackups.Format = "mysqldump"
 		},
@@ -141,5 +149,82 @@ func TestAdmission(t *testing.T) {
 	b.Spec.PolicyRef = "second"
 	if err := c.Update(ctx, b); !apierrors.IsInvalid(err) {
 		t.Fatalf("mutable operation: %v", err)
+	}
+}
+
+// TestUpgradeFromV02 uses the original published CRDs and an example from
+// the same tag. The separate target keeps normal checks usable in shallow clones.
+func TestUpgradeFromV02(t *testing.T) {
+	root := os.Getenv("RESTORA_V02_FIXTURES")
+	if root == "" {
+		t.Skip("run make test-upgrade with the v0.2.0 tag available")
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := t.Context()
+	e := envtest.Environment{
+		CRDDirectoryPaths:     []string{filepath.Join(root, "config/crd/bases")},
+		ErrorIfCRDPathMissing: true,
+	}
+	cfg, err := e.Start()
+	must(err)
+	t.Cleanup(func() {
+		if err := e.Stop(); err != nil {
+			t.Error(err)
+		}
+	})
+	scheme := runtime.NewScheme()
+	must(AddToScheme(scheme))
+	c, err := client.New(cfg, client.Options{Scheme: scheme})
+	must(err)
+	data, err := os.ReadFile(filepath.Join(root, "examples/existing-postgres.yaml"))
+	must(err)
+	var p BackupPolicy
+	must(yaml.Unmarshal(data, &p))
+	p.Namespace = "default"
+	must(c.Create(ctx, &p))
+	v := Verification{
+		ObjectMeta: metav1.ObjectMeta{Name: "legacy", Namespace: p.Namespace},
+		Spec:       VerificationSpec{PolicyRef: Name(p.Name)},
+	}
+	must(c.Create(ctx, &v))
+	v.Status.PolicyUID = string(p.UID)
+	v.Status.Phase = "Succeeded"
+	now := metav1.Now()
+	v.Status.CompletedAt = &now
+	must(c.Status().Update(ctx, &v))
+
+	crds, err := envtest.InstallCRDs(cfg, envtest.CRDInstallOptions{
+		Paths: []string{"../../config/crd/bases"}, ErrorIfPathMissing: true,
+	})
+	must(err)
+	if len(crds) != 5 {
+		t.Fatalf("updated %d CRDs, want 5", len(crds))
+	}
+	// The API server can briefly keep serving the previous schema.
+	var updated BackupPolicy
+	for range 30 {
+		must(c.Get(ctx, client.ObjectKeyFromObject(&p), &updated))
+		updated.Spec.Verification.Objectives = &RecoveryObjectives{MaxVerificationAge: "27h"}
+		err = c.Update(ctx, &updated, client.FieldValidation("Strict"))
+		if err == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	must(err)
+	var saved BackupPolicy
+	must(c.Get(ctx, client.ObjectKeyFromObject(&p), &saved))
+	if saved.UID != p.UID || saved.Spec.Verification == nil || saved.Spec.Verification.Objectives == nil || saved.Spec.Verification.Objectives.MaxVerificationAge != "27h" {
+		t.Fatal("policy identity or new objective lost during upgrade")
+	}
+	var old Verification
+	must(c.Get(ctx, client.ObjectKeyFromObject(&v), &old))
+	if old.UID != v.UID || old.Status.PolicyUID != string(p.UID) || old.Status.Phase != "Succeeded" || old.Status.RulesDigest != "" {
+		t.Fatal("legacy verification was replaced, lost or given a rules digest")
 	}
 }

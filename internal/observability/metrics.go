@@ -94,7 +94,7 @@ func (c *collectors) observe(p *api.BackupPolicy) {
 	c.suspended.WithLabelValues(ns, policy).Set(flag(p.Spec.Suspend))
 	c.enabled.WithLabelValues(ns, policy).Set(flag(enabled))
 	c.available.WithLabelValues(ns, policy).Set(flag(s.LastVerifiedBackup != nil))
-	for _, kind := range []string{"BackupHealthy", "VerificationHealthy", "StorageReady", "BackupFresh", "RetentionHealthy", "WarningsPresent"} {
+	for _, kind := range []string{"BackupHealthy", "VerificationHealthy", "StorageReady", "ObjectivesMet", "BackupFresh", "RetentionHealthy", "WarningsPresent"} {
 		cond := meta.FindStatusCondition(s.Conditions, kind)
 		expected := metav1.ConditionFalse
 		if kind == "WarningsPresent" {

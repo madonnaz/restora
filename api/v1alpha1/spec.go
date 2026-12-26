@@ -263,7 +263,22 @@ type VerificationOptions struct {
 	Checks []Check `json:"checks,omitempty"`
 }
 
+// +kubebuilder:validation:MinProperties=1
+type RecoveryObjectives struct {
+	MaxBackupAge            Duration `json:"maxBackupAge,omitempty"`
+	MaxVerificationAge      Duration `json:"maxVerificationAge,omitempty"`
+	MaxRestoreDuration      Duration `json:"maxRestoreDuration,omitempty"`
+	MaxVerificationDuration Duration `json:"maxVerificationDuration,omitempty"`
+}
+
+type AnomalySettings struct {
+	Enabled bool `json:"enabled"`
+}
+
 type VerificationSettings struct {
+	Objectives          *RecoveryObjectives `json:"objectives,omitempty"`
+	Anomalies           *AnomalySettings    `json:"anomalies,omitempty"`
+	RunnerProfile       Name                `json:"runnerProfile,omitempty"`
 	Schedule            `json:",inline"`
 	VerificationOptions `json:",inline"`
 	Enabled             bool `json:"enabled,omitempty"`
@@ -272,6 +287,7 @@ type VerificationSettings struct {
 
 // +kubebuilder:validation:XValidation:rule="!has(self.source.existingBackups) || (!has(self.backup) && !has(self.retention) && has(self.verification) && has(self.verification.enabled) && self.verification.enabled && has(self.verification.schedule))"
 // +kubebuilder:validation:XValidation:rule="!has(self.source.existingBackups) || !has(self.verification) || !has(self.verification.checks) || self.verification.checks.all(c,!has(c.dataFreshness) || c.dataFreshness.relativeTo!='BackupTime')",message="external backups have no trusted BackupTime"
+// +kubebuilder:validation:XValidation:rule="!has(self.source.existingBackups) || !has(self.source.existingBackups.percona) || !has(self.verification) || !has(self.verification.runnerProfile)",message="runnerProfile requires PostgreSQL"
 type BackupPolicySpec struct {
 	Source       Source                `json:"source"`
 	Storage      Storage               `json:"storage"`

@@ -23,10 +23,12 @@ import (
 )
 
 type plan struct {
-	RunnerImage string
-	Task        run.Task
-	Options     api.VerificationOptions
-	Snapshot    *api.Snapshot
+	RulesDigest   string
+	RunnerProfile string
+	RunnerImage   string
+	Task          run.Task
+	Options       api.VerificationOptions
+	Snapshot      *api.Snapshot
 }
 
 func snapshot(b *api.Backup) *api.Snapshot {
@@ -85,7 +87,7 @@ func (c *Controller) resolve(ctx context.Context, o client.Object, p *plan) erro
 		t.SHA256 = string(artifact.SHA256)
 		t.Format = artifact.Format
 		t.Compression = artifact.Compression
-		if err := c.bind(ctx, o, api.Storage{Ref: artifact.StorageRef}, "", t); err != nil {
+		if _, err := c.bind(ctx, o, api.Storage{Ref: artifact.StorageRef}, "", t); err != nil {
 			return err
 		}
 		p.Snapshot = &api.Snapshot{Artifact: &api.Artifact{URI: (&url.URL{Scheme: "s3", Host: string(t.S3.Bucket), Path: "/" + t.Prefix + t.Key}).String(), Format: t.Format, Scope: "unknown", VersionID: t.VersionID, Checksum: &api.Hash{Algorithm: "sha256", Value: t.SHA256}}}
@@ -130,8 +132,19 @@ func (c *Controller) resolve(ctx context.Context, o client.Object, p *plan) erro
 	if spec.Source.ExistingBackups != nil {
 		prefix = ""
 	}
-	if err := c.bind(ctx, o, spec.Storage, prefix, t); err != nil {
+	storage, err := c.bind(ctx, o, spec.Storage, prefix, t)
+	if err != nil {
 		return err
+	}
+	digest := RulesDigest(&pol, storage)
+	if digest == "" {
+		return errors.New("StorageChanged")
+	}
+	if t.Operation == "verify" {
+		p.RulesDigest = digest
+		if spec.Verification != nil {
+			p.RunnerProfile = string(spec.Verification.RunnerProfile)
+		}
 	}
 	if t.Operation == "backup" {
 		if t.ReadOnly || spec.Source.Postgres == nil {
@@ -202,7 +215,7 @@ func (c *Controller) resolve(ctx context.Context, o client.Object, p *plan) erro
 			b.Status.Verification = nil
 			if v != nil {
 				phase := "Failed"
-				if matchesVerification(&b, v) && v.DeletionTimestamp == nil {
+				if matchesVerification(&b, v) && currentEvidence(v, digest) {
 					phase = "Succeeded"
 				}
 				b.Status.Verification = &api.BackupVerification{Phase: phase, Ref: v.Name}
@@ -221,7 +234,7 @@ func (c *Controller) resolve(ctx context.Context, o client.Object, p *plan) erro
 			}
 			if target != nil {
 				v := latest[string(x.UID)]
-				if !matchesVerification(x, v) || v.DeletionTimestamp != nil {
+				if !matchesVerification(x, v) || !currentEvidence(v, digest) {
 					continue
 				}
 				x.Status.Verification = &api.BackupVerification{Phase: "Succeeded", Ref: v.Name}
@@ -252,7 +265,7 @@ func (c *Controller) resolve(ctx context.Context, o client.Object, p *plan) erro
 	t.Format = a.Format
 	t.Major = b.Status.Engine.MajorVersion
 	p.Snapshot = snapshot(&b)
-	if v := latest[string(b.UID)]; target != nil && matchesVerification(&b, v) && v.DeletionTimestamp == nil {
+	if v := latest[string(b.UID)]; target != nil && matchesVerification(&b, v) && currentEvidence(v, digest) {
 		p.Snapshot.RestoreDuration = v.Status.RestoreDuration
 		p.Snapshot.Checks = v.Status.Summary
 		p.Snapshot.VerifiedAt = v.Status.CompletedAt
@@ -282,7 +295,9 @@ func (c *Controller) loadPlan(ctx context.Context, o client.Object, started bool
 		if err = c.resolve(ctx, o, &p); err != nil {
 			return p, err
 		}
-		p.RunnerImage = c.image(p.Task.Major)
+		if err = c.selectImage(&p); err != nil {
+			return p, err
+		}
 		data, e := json.Marshal(p)
 		if e != nil {
 			return p, e
@@ -354,6 +369,10 @@ func (c *Controller) operation(ctx context.Context, x client.Object, s *api.Oper
 	if s.Phase == "" {
 		s.Phase = "Pending"
 		s.PolicyUID = t.PolicyUID
+		if vf, ok := x.(*api.Verification); ok {
+			vf.Status.RulesDigest = p.RulesDigest
+			vf.Status.RunnerProfile = p.RunnerProfile
+		}
 		s.BackupUID = t.BackupUID
 		condition(&s.CommonStatus, 1, "Succeeded", "Unknown", "Pending")
 		if r, ok := x.(*api.Restore); ok {

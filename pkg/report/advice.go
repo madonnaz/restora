@@ -3,6 +3,10 @@ package report
 // Advice maps bounded reason codes to static text. Never display raw tool stderr.
 func Advice(reason string) string {
 	switch reason {
+	case "MissingCheckSummary":
+		return "The original operation reported success without a check summary. Reverify before relying on it."
+	case "NoMatchingArtifact":
+		return "Check the bucket, object key, version and selection filters. No matching backup was found."
 	case "MissingExtension":
 		return "Check the extension and major version in the approved PostgreSQL runner profile."
 	case "MissingRole":

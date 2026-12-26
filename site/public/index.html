@@ -8,6 +8,21 @@
       name="description"
       content="Verify PostgreSQL backups from S3 with a real restore and data checks. Run Restora on Kubernetes or locally with Docker."
     />
+    <link rel="sitemap" type="application/xml" href="sitemap.xml" />
+    <link rel="canonical" href="https://madonnaz.github.io/restora/" />
+    <link rel="alternate" type="text/plain" href="llms.txt" title="Documentation index for agents" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareSourceCode",
+        "name": "Restora",
+        "url": "https://madonnaz.github.io/restora/",
+        "codeRepository": "https://github.com/madonnaz/restora",
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "programmingLanguage": "Go",
+        "description": "Verify PostgreSQL backups from S3 with a temporary restore and SQL checks using Docker or Kubernetes."
+      }
+    </script>
     <link rel="icon" href="restora.png" />
     <link rel="stylesheet" href="style.css" />
     <script defer src="app.js"></script>
@@ -94,47 +109,60 @@
       <section class="wrap split" id="demo">
         <div>
           <div class="eyebrow">Interactive demo</div>
-          <h2>See what passed.</h2>
+          <h2>Can you trust a fresh backup?</h2>
           <p>
-            A database can start with a missing table. Try a missing table or a
-            stale backup. See why a successful restore can still fail
-            verification.
+            All five dumps were uploaded seconds before verification.
+            Compare the latest order in each restored database, or see what
+            happens when PostgreSQL lacks an extension or a role.
           </p>
-          <label for="scenario">Simulated backup</label>
+          <label for="scenario">Verification scenario</label>
           <select id="scenario">
-            <option value="good">Complete backup</option>
-            <option value="bad">Missing orders table</option>
-            <option value="old">Older than 24 hours</option>
+            <optgroup label="Recorded PostgreSQL tests">
+              <option value="recent">Recent orders</option>
+              <option value="stale">Fresh file, stale orders</option>
+              <option value="future">Order dated in the future</option>
+              <option value="extension">Missing extension</option>
+              <option value="role">Missing role in an RLS policy</option>
+            </optgroup>
+            <optgroup label="Additional simulations">
+              <option value="bad">Missing orders table</option>
+              <option value="old">S3 object older than 24h</option>
+            </optgroup>
           </select>
           <button id="run" class="button">
-            Run verification <span aria-hidden="true">→</span>
+            Replay verification <span aria-hidden="true">→</span>
           </button>
-          <small>Runs in your browser with sample data.</small>
+          <small id="demo-source">Recorded with a local v0.3.0 build on synthetic data.</small>
         </div>
         <div class="panel report">
           <div class="top">
-            <span>Verification report</span
-            ><strong id="status" role="status">✓ Verified</strong>
+            <span>Verification report</span>
+            <strong id="status" role="status">✓ Verified</strong>
           </div>
           <div class="details">
             <small>PostgreSQL 17 · S3 object</small>
-            <code id="file">legacy/payments/0600.sql.gz</code>
+            <code id="file">s3://backups/recent.sql.gz</code>
             <ol id="steps">
               <li>Download backup</li>
-              <li>Verify SHA-256</li>
+              <li>Compute SHA-256</li>
               <li>Restore PostgreSQL</li>
-              <li>Check public.orders</li>
+              <li>Check latest order</li>
             </ol>
             <div class="bottom">
-              Backup age <b id="age">2h 16m</b>
-              <span>Duration <b id="elapsed">38s</b></span>
+              Object age <b id="age">0s</b>
+              <span>Total <b id="elapsed">642ms</b></span>
             </div>
             <div class="history">
-              Freshness limit <code id="fresh">24h</code>
+              <span id="measure">Latest order</span>
+              <code id="actual">1h ago</code>
             </div>
-            <div class="history">
-              Last verified copy <code>0600.sql.gz</code>
+            <div id="outcome" aria-live="polite">
+              <b id="reason">Passed</b>
+              <span id="explanation">The latest order falls within the 24-hour window.</span>
             </div>
+            <a id="full-report" href="report-recent.html" target="_blank" rel="noopener">
+              Open full HTML report <span aria-hidden="true">↗</span>
+            </a>
           </div>
         </div>
       </section>
@@ -170,6 +198,7 @@
           <div class="top">
             <select id="format" aria-label="Policy example">
               <option value="pg">PostgreSQL · SQL gzip</option>
+              <option value="mysql">MySQL · SQL gzip</option>
               <option value="stream">Percona · xbstream</option>
               <option value="cloud">Percona · xbcloud</option></select
             ><button class="copy">Copy YAML</button>
@@ -197,6 +226,7 @@
           ><img src="restora.png" alt="" />Restora</a
         ><small>Open source · Apache 2.0 · v1alpha1</small
         ><a href="docs.html">Docs</a
+        ><a href="llms.txt">llms.txt</a
         ><a href="https://github.com/madonnaz/restora/issues">Issues ↗</a>
       </div>
     </footer>

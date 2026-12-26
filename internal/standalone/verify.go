@@ -117,7 +117,9 @@ func (o options) verify(ctx context.Context, s *s3.Store, e s3.Entry, f *os.File
 			return err
 		}
 	} else {
-		fmt.Fprintf(os.Stdout, "VERIFIED\tSCOPE\tSECONDS\tARTIFACT\n%t\t%s\t%d\t%s\n", r.Success, scope, r.DurationSeconds, s.URI(e.Object.Key))
+		if _, err := fmt.Fprintf(os.Stdout, "VERIFIED\tSCOPE\tSECONDS\tARTIFACT\tDATA CHECKS\n%t\t%s\t%d\t%s\t%s\n", r.Success, scope, r.DurationSeconds, s.URI(e.Object.Key), r.Summary.Description()); err != nil {
+			return err
+		}
 	}
 	if !r.Success {
 		if advice := report.Advice(r.Reason); advice != "" {
@@ -135,7 +137,7 @@ func (o options) verify(ctx context.Context, s *s3.Store, e s3.Entry, f *os.File
 // safe failed receipt so an older success cannot remain the latest result.
 func sandboxResult(data []byte, runErr error, rules []checks.Check) (*report.Result, []byte) {
 	r, err := report.Parse(data)
-	if err == nil && r.Operation == "verify" && r.Success == (runErr == nil) && (!r.Success || r.Summary.Total == len(rules) && (r.ChecksDigest == "" || r.ChecksDigest == checks.Digest(rules))) {
+	if err == nil && r.Operation == "verify" && r.Success == (runErr == nil) && (!r.Success || r.Summary.Total == len(rules) && (len(rules) == 0 && r.ChecksDigest == "" || r.ChecksDigest == checks.Digest(rules))) {
 		return r, data
 	}
 	r = &report.Result{Version: 1, Operation: "verify", Stage: "StartingSandbox", Reason: "SandboxFailed"}

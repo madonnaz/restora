@@ -56,6 +56,7 @@ func (o options) preview(ctx context.Context, s *s3.Store, e s3.Entry) error {
 	}
 	if e.Latest != nil {
 		d["checksDigest"] = e.Latest.Result.ChecksDigest
+		d["checksCompared"] = o.latest && len(o.checks) > 0
 		d["verified"] = e.Latest.Result.Success
 		d["checkedAt"] = e.Latest.CompletedAt
 		d["checks"] = e.Latest.Result.Summary

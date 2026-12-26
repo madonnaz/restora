@@ -189,6 +189,21 @@ func TestImmutableCatalog(t *testing.T) {
 	if err != nil || chosen.Key != e.Key {
 		t.Fatal(err)
 	}
+	digest := "v1:" + strings.Repeat("a", 64)
+	if _, err := s.LatestMatching(ctx, m.PolicyUID, digest); !errors.Is(err, ErrNoVerifiedBackup) {
+		t.Fatal("legacy result matched strict selection", err)
+	}
+	r.ChecksDigest = digest
+	if err := s.WriteReport(ctx, e, "strict", r, nil); err != nil {
+		t.Fatal(err)
+	}
+	chosen, err = s.LatestMatching(ctx, m.PolicyUID, digest)
+	if err != nil || chosen.Key != e.Key {
+		t.Fatal(err)
+	}
+	if _, err := s.LatestMatching(ctx, m.PolicyUID, "v1:"+strings.Repeat("b", 64)); !errors.Is(err, ErrNoVerifiedBackup) {
+		t.Fatal("changed rules matched", err)
+	}
 	foreign := e
 	foreign.Manifest.PolicyUID = "unrelated"
 	if err := s.WriteReport(ctx, foreign, "foreign", r, nil); !errors.Is(err, ErrChanged) {
@@ -201,11 +216,15 @@ func TestImmutableCatalog(t *testing.T) {
 	}
 	r.Success = false
 	r.Reason = "CheckFailed"
+	r.ChecksDigest = ""
 	if err := s.WriteReport(ctx, e, "failed", r, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.LatestVerified(ctx, ""); !errors.Is(err, ErrNoVerifiedBackup) {
 		t.Fatal(err)
+	}
+	if _, err := s.LatestMatching(ctx, m.PolicyUID, digest); !errors.Is(err, ErrNoVerifiedBackup) {
+		t.Fatal("superseded result matched", err)
 	}
 	if err := s.DeleteEntry(ctx, chosen); !errors.Is(err, ErrChanged) {
 		t.Fatalf("new check should invalidate deletion, got %v", err)

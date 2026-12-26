@@ -2,12 +2,12 @@
 
 ## Install the CLI
 
-Select the exact published tag from [GitHub Releases](https://github.com/madonnaz/restora/releases). These examples use `v0.2.0`. Linux and macOS users need Bash, curl, tar, sha256sum or shasum, and [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/).
+Select the exact published tag from [GitHub Releases](https://github.com/madonnaz/restora/releases). These examples target `v0.3.0` once published. For earlier builds use the documentation at the corresponding Git tag. Linux and macOS users need Bash, curl, tar, sha256sum or shasum, and [Cosign 3](https://docs.sigstore.dev/cosign/system_config/installation/).
 
 From a trusted checkout of that tag, run the following command.
 
 ```sh
-bash install.sh v0.2.0
+bash install.sh v0.3.0
 ```
 
 The installer selects AMD64 or ARM64, verifies the signature on the checksum list and checks the archive digest before extracting the CLI. It checks the binary version and replaces the previous executable only after those checks succeed. The default destination is `$HOME/.local/bin/restora`. Add that directory to PATH or set `RESTORA_INSTALL_DIR` to another writable directory. No sudo is required.
@@ -15,7 +15,7 @@ The installer selects AMD64 or ARM64, verifies the signature on the checksum lis
 For Windows, download the ZIP for your CPU, `SHA256SUMS` and `SHA256SUMS.sigstore.json` from the same release. With Cosign 3 installed, run this in PowerShell in a clean download directory. Choose `arm64` for Windows on ARM.
 
 ```powershell
-$tag = 'v0.2.0'
+$tag = 'v0.3.0'
 $arch = 'amd64'
 $archive = "restora_$($tag.Substring(1))_windows_$arch.zip"
 cosign verify-blob --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity "https://github.com/madonnaz/restora/.github/workflows/ci.yml@refs/tags/$tag" --bundle SHA256SUMS.sigstore.json SHA256SUMS
@@ -32,7 +32,7 @@ Download all assets into an empty directory. The signed list covers six CLI arch
 
 ```bash
 set -euo pipefail
-tag=v0.2.0
+tag=v0.3.0
 issuer=https://token.actions.githubusercontent.com
 identity="https://github.com/madonnaz/restora/.github/workflows/ci.yml@refs/tags/$tag"
 cosign verify-blob --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" \
@@ -41,16 +41,42 @@ sha256sum --check SHA256SUMS
 while IFS= read -r ref; do
   cosign verify --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$ref" </dev/null
 done < oci.txt
-helm upgrade --install restora "./restora-${tag#v}.tgz" --namespace backups --create-namespace
 ```
 
 Use `shasum -a 256 -c SHA256SUMS` if sha256sum is unavailable. Follow the [chart notes](../charts/restora/README.md) for CRD upgrades. The chart uses versioned image tags. For immutable deployment, configure digest references where supported and enforce signature verification at admission.
 
+## Install or upgrade the verified chart
+
+For a fresh test installation, run `helm install restora "./restora-${tag#v}.tgz" --namespace backups --create-namespace --wait` after verification. Check the Kubernetes context first.
+
+For an existing v0.2.0 deployment, keep a copy of the previous chart and reviewed values. Allow running operations to finish. Review custom runner images and update pinned tags, including any opt-in Percona image. Use the same namespace and release name as the existing deployment. CRDs affect every namespace in the cluster.
+
+```bash
+set -euo pipefail
+chart=./restora-0.3.0.tgz
+kubectl config current-context
+helm show crds "$chart" | kubectl apply --dry-run=server -f -
+helm template restora "$chart" -n backups -f values.yaml > rendered.yaml
+```
+
+These commands assume stock CRDs installed by Helm from Restora chart v0.2.0. Review the live definitions against the previous chart and inspect the new schemas before applying. If a GitOps controller manages CRDs or you have local schema edits, reconcile the change through that owner instead.
+
+This procedure uses client-side apply with a server dry run. Server-side apply can conflict with Helm's ownership of `spec.versions`. Do not force ownership. A first client-side apply may warn that it will add the last-applied configuration annotation. Review the context, permissions, images and rendered manifests. Protect local values and rendered files.
+
+```bash
+helm show crds "$chart" | kubectl apply -f -
+helm upgrade restora "$chart" -n backups -f values.yaml --wait
+```
+
+Follow the [reverification steps](../examples/readiness.md) for each policy. An older success remains in history but cannot authorize automatic recovery. If the upgrade fails, pause further operations and inspect operator logs and events. Helm rollback does not revert CRDs. Never delete CRDs as a rollback step, since that removes the custom resources.
+
 ## Maintainers
+
+For an optional migration check, run `make test-upgrade` in a checkout with the v0.2.0 tag. This applies both CRD versions to a temporary API server and verifies that the policy, new objectives and original verification survive the upgrade. CI uses a fresh kind cluster to test installation, revalidation and recovery with the current operator.
 
 1. Review the intended commit on main, test recovery on representative data and confirm the green CI run. Protect stable tags and workflow changes in repository settings. Restrict tag creation to trusted maintainers.
 2. Push a new stable tag matching `vMAJOR.MINOR.PATCH` on that commit. This is the publication trigger. Branch pushes, pull requests and manual workflow runs cannot create GitHub Releases. The tag version overrides the chart version, app version and CLI version. Prerelease tags and numeric components with leading zeroes are unsupported.
-3. CI checks the commit ancestry and existing releases, runs the normal tests and vulnerability gates, then publishes GHCR images and the chart. Versioned images leave the main build's SHA tags untouched. The release job signs OCI digests and SHA256SUMS with GitHub OIDC, verifies them and creates the GitHub Release with generated notes. No long-lived signing key is needed.
+3. CI checks the commit ancestry and existing releases, runs the normal tests and vulnerability gates, then publishes GHCR images and the chart. Versioned images leave the main build's SHA tags untouched. The release job signs OCI digests and SHA256SUMS with GitHub OIDC, verifies them and creates the GitHub Release. It uses `release/notes/<tag>.md` when the file exists and has content. Otherwise GitHub generates the notes. No long-lived signing key is needed.
 4. Verify the assets and OCI references above. The experimental Percona runner remains opt-in.
 
 Registry uploads, signing and GitHub Releases are separate operations. A failed run can leave OCI tags or a draft behind. Inspect the run and existing assets before retrying. Never move a published tag. A published version requires a new patch release for corrections. A failed signing check stops GitHub Release creation.

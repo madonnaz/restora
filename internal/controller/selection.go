@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"sort"
 	"time"
 
 	api "github.com/madonnaz/restora/api/v1alpha1"
@@ -64,9 +65,20 @@ func matchesVerification(b *api.Backup, v *api.Verification) bool {
 	return b.Status.Artifact.MatchesManagedCopy(v.Status.Artifact)
 }
 
+// Retention can still protect historical passes. Only complete current
+// evidence permits automatic recovery.
+func currentEvidence(v *api.Verification, digest string) bool {
+	if v == nil || v.DeletionTimestamp != nil || digest == "" {
+		return false
+	}
+	s := v.Status
+	a := s.Summary
+	return s.Phase == "Succeeded" && !s.CompletedAt.IsZero() && s.RulesDigest == digest && s.Checksum != "Failed" && a != nil && a.Failed == 0 && a.Skipped == 0 && a.Passed >= 0 && a.Warnings >= 0 && a.Total <= 1024 && int64(a.Passed)+int64(a.Warnings) == int64(a.Total)
+}
+
 // Input is sorted by completion, newest first. Only the latest result per
 // object is authoritative. An unversioned key denotes its current content.
-func externalSnapshot(vs []api.Verification, uid string) *api.Snapshot {
+func externalSnapshot(vs []api.Verification, uid, digest string) *api.Snapshot {
 	seen := map[[2]string]bool{}
 	var best *api.Verification
 	for i := range vs {
@@ -80,7 +92,7 @@ func externalSnapshot(vs []api.Verification, uid string) *api.Snapshot {
 			continue
 		}
 		seen[key] = true
-		if s.Phase != "Succeeded" || s.LastModified == nil {
+		if !currentEvidence(v, digest) || s.LastModified.IsZero() || s.Artifact.URI == "" {
 			continue
 		}
 		if best == nil || best.Status.LastModified.Before(s.LastModified) {
@@ -92,4 +104,40 @@ func externalSnapshot(vs []api.Verification, uid string) *api.Snapshot {
 	}
 	s := best.Status
 	return &api.Snapshot{Artifact: s.Artifact, VerifiedAt: s.CompletedAt, Checks: s.Summary, RestoreDuration: s.RestoreDuration, SizeBytes: s.Artifact.SizeBytes, Scope: s.Artifact.Scope, Verification: "True"}
+}
+
+// VerifiedRun links the selected copy to its actual verification, which
+// can differ from the latest attempt when a newer backup failed.
+func VerifiedRun(vs []api.Verification, b *api.Snapshot, uid, digest string) *api.Verification {
+	if b == nil || b.Artifact == nil {
+		return nil
+	}
+	for i := range vs {
+		v := &vs[i]
+		s := v.Status
+		if s.PolicyUID != uid || s.BackupUID != b.UID || !done(s.Phase) {
+			continue
+		}
+		if s.Artifact == nil {
+			if b.UID != "" {
+				return nil
+			}
+			continue
+		}
+		if b.UID == "" && (s.Artifact.URI != b.Artifact.URI || s.Artifact.VersionID != b.Artifact.VersionID) {
+			continue
+		}
+		if !currentEvidence(v, digest) || b.UID == "" && !equal(s.Artifact, b.Artifact) || b.UID != "" && !s.Artifact.MatchesManagedCopy(b.Artifact) {
+			return nil
+		}
+		return v
+	}
+	return nil
+}
+
+// OrderResults applies the same failure-first tie break to CLI and controller.
+func OrderResults(vs []api.Verification) {
+	sort.Slice(vs, func(i, j int) bool {
+		return newerResult(vs[i].Status.OperationStatus, vs[j].Status.OperationStatus, vs[i].ObjectMeta, vs[j].ObjectMeta)
+	})
 }

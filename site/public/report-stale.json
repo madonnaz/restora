@@ -1,0 +1,40 @@
+{
+  "checksDigest": "v1:bf5640adb9c1832d8796092a9215ac635574d94f3dfa86aa4828cb6065f6c9b1",
+  "kind": "RestoraVerificationReport",
+  "schemaVersion": 1,
+  "age": "0s",
+  "name": "Standalone",
+  "phase": "Failed",
+  "reason": "ChecksFailed",
+  "stage": "Checking",
+  "scope": "unknown",
+  "location": "s3://backups/stale.sql.gz",
+  "versionID": "6cb9c7cf-26f6-482b-b27b-a65bdf193022",
+  "format": "pg_dump_plain",
+  "checksum": "Computed only",
+  "digest": "sha256 9d5cbff1099c774433b156eed05e09ad45e72d4d919dd6431d85081c5c585613",
+  "started": "2026-12-25T09:42:05.255714Z",
+  "finished": "2026-12-25T09:42:05.88666Z",
+  "duration": "631ms",
+  "download": "1ms",
+  "restore": "6ms",
+  "checks": "3ms",
+  "modified": "2026-12-25T09:42:05Z",
+  "summary": {
+    "total": 1,
+    "passed": 0,
+    "failed": 1,
+    "warnings": 0,
+    "skipped": 0
+  },
+  "results": [
+    {
+      "name": "latest-order",
+      "status": "Failed",
+      "expected": ">= 2026-12-24T09:42:05.255714Z and <= 2026-12-25T09:42:05.255714Z",
+      "actual": "2026-12-22T09:42:05.136594Z",
+      "reason": "DataTooOld"
+    }
+  ],
+  "truncated": false
+}

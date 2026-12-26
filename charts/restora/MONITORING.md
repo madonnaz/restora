@@ -35,7 +35,8 @@ The overview shows readiness, eligible verified backups and suspended policies. 
 | RestoraStorageUnavailable | The policy references missing or unavailable storage. |
 | RestoraExternalBackupStale | The selected external upload exceeds the policy's `maxAge`. |
 | RestoraRetentionFailed | The policy reports a retention failure. |
-| RestoraCheckWarnings | The latest verification has warning-level results. |
+| RestoraCheckWarnings | Verification reported warnings or an enabled anomaly rule fired. |
+| RestoraObjectiveMissed | A [policy objective](../../examples/readiness.md) exceeded its limit or lacks the required evidence. Inspect the ObjectivesMet condition and run `restora gate`. |
 | RestoraNoVerifiedBackup | Verification is enabled but no eligible verified copy has been available for `missingAfter`. |
 | RestoraRPOExceeded | The newest verified managed snapshot is older than `rpoSeconds`. |
 | RestoraRTOExceeded | The test restore stage for the current verified copy exceeded `rtoSeconds`. |

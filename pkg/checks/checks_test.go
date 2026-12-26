@@ -35,11 +35,8 @@ func TestFreshnessAndSize(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	f := fake(func(q string) engine.Scalar {
 		if strings.Contains(q, "MAX(") {
-			if !strings.Contains(q, "2025-12-31T23:00:00Z") {
-				t.Fatal(q)
-			}
-			pass := true
-			return engine.Scalar{Boolean: &pass}
+			stamp := now.Add(-time.Hour).UnixMicro()
+			return engine.Scalar{Integer: &stamp}
 		}
 		n := int64(1 << 30)
 		return engine.Scalar{Integer: &n}
@@ -69,6 +66,18 @@ func TestKubernetesQuantityExact(t *testing.T) {
 	for _, v := range []string{"-1", "9223372036854775808", "1GiB", "NaN"} {
 		if _, ok := quantity(v); ok {
 			t.Errorf("accepted %q", v)
+		}
+	}
+}
+
+func TestFreshnessRejectsFutureAndStaleRows(t *testing.T) {
+	now := time.Unix(1700000000, 0).UTC()
+	for delta, reason := range map[time.Duration]string{time.Second: "DataInFuture", -time.Hour: "", -time.Hour - time.Microsecond: "DataTooOld"} {
+		stamp := now.Add(delta).UnixMicro()
+		q := fake(func(string) engine.Scalar { return engine.Scalar{Integer: &stamp} })
+		r := Run(t.Context(), q, []Check{{Name: "latest", DataFreshness: &Freshness{Table: "public.orders", Column: "created_at", RelativeTo: "VerificationTime", MaxAge: "1h"}}}, Options{VerificationTime: now})
+		if r.Results[0].Reason != reason || r.Results[0].Actual != now.Add(delta).Format(time.RFC3339Nano) {
+			t.Fatal(r)
 		}
 	}
 }

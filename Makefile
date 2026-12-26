@@ -17,7 +17,7 @@ integration: generate
 ARCH ?= $(shell go env GOARCH)
 PG ?= 17
 TAG ?= dev
-VERSION ?= 0.2.0
+VERSION ?= 0.3.0
 .PHONY: build images linux-binaries
 build:
 	go build -o bin/restora ./cmd/restora
@@ -55,3 +55,18 @@ e2e-percona: percona-image
 .PHONY: test-monitoring
 test-monitoring:
 	bash test/monitoring/run.sh
+
+.PHONY: test-upgrade
+test-upgrade: generate
+	@set -eu; fixtures=$$(mktemp -d); trap 'rm -rf "$$fixtures"' EXIT; \
+	git archive -o "$$fixtures/v02.tar" refs/tags/v0.2.0 config/crd/bases examples/existing-postgres.yaml; \
+	tar -xf "$$fixtures/v02.tar" -C "$$fixtures"; \
+	export RESTORA_V02_FIXTURES="$$(cd "$$fixtures" && pwd)"; \
+	KUBEBUILDER_ASSETS="$$(go run sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.25.3 use -p path 1.35.0)" \
+	go test -count=1 -tags=integration -run '^TestUpgradeFromV02$$' -v ./api/v1alpha1
+
+.PHONY: test-failures
+test-failures:
+	mkdir -p bin/failure-lab
+	RESTORA_LAB_PARENT="$(CURDIR)/bin/failure-lab" $(MAKE) e2e-standalone PG=17
+	$(MAKE) e2e-kind

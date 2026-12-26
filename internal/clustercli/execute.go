@@ -12,23 +12,29 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
 
 	api "github.com/madonnaz/restora/api/v1alpha1"
+	"github.com/madonnaz/restora/pkg/report"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 type options struct {
+	limit                                                                  int
+	since                                                                  time.Duration
+	window                                                                 string
 	verification, input                                                    string
 	command, policy, backup, kube, context, namespace, output, target, key string
-	plan, wait, verified, yes, latest                                      bool
+	plan, wait, verified, yes, latest, progress                            bool
 	timeout                                                                time.Duration
 }
 
@@ -66,7 +72,12 @@ func parse(args []string) (options, error) {
 		f.BoolVar(&o.latest, "latest-verified", false, "restore newest verified backup")
 		f.StringVar(&o.target, "target-url-secret", "", "target Secret")
 		f.StringVar(&o.key, "target-url-key", "DATABASE_URL", "target Secret key")
-	case "verify", "list", "report", "doctor":
+	case "history":
+		f.StringVar(&o.input, "input", "", "directory of local JSON receipts")
+		f.IntVar(&o.limit, "limit", 20, "maximum results")
+		f.StringVar(&o.window, "since", "", "lookback duration")
+		f.StringVar(&o.output, "format", "table", "table, json or html")
+	case "verify", "list", "report", "doctor", "gate":
 	default:
 		return o, fmt.Errorf("unknown command")
 	}
@@ -85,14 +96,54 @@ func parse(args []string) (options, error) {
 		}
 		return o, nil
 	}
-	if o.command != "list" && o.command != "doctor" {
+	if o.command != "list" && o.command != "doctor" && o.command != "gate" && o.command != "history" {
+		f.BoolVar(&o.progress, "progress", false, "show stage changes on stderr while waiting")
 		f.BoolVar(&o.wait, "wait", false, "wait until completion")
 	}
-	if err := f.Parse(args[1:]); err != nil || f.NArg() != 0 || o.timeout <= 0 || o.wait && o.verified || o.output != "table" && o.output != "json" {
+	if err := f.Parse(args[1:]); err != nil || f.NArg() != 0 || o.timeout <= 0 || o.wait && o.verified || o.output != "table" && o.output != "json" && !(o.command == "history" && o.output == "html") {
 		return o, fmt.Errorf("invalid flags")
+	}
+	if o.command == "history" {
+		if o.limit < 1 || o.limit > 10000 {
+			return o, fmt.Errorf("limit must be 1..10000")
+		}
+		if o.window != "" {
+			window := o.window
+			if strings.HasSuffix(window, "d") {
+				d, err := strconv.Atoi(strings.TrimSuffix(window, "d"))
+				if err != nil || d < 1 || d > 100000 {
+					return o, fmt.Errorf("invalid --since")
+				}
+				window = strconv.Itoa(24*d) + "h"
+			}
+			var err error
+			if o.since, err = time.ParseDuration(window); err != nil || o.since <= 0 {
+				return o, fmt.Errorf("invalid --since")
+			}
+		}
+	}
+	if o.command == "history" && o.input != "" {
+		if o.policy != "" || o.namespace != "" || o.context != "" || o.kube != "" {
+			return o, fmt.Errorf("offline history cannot use cluster flags")
+		}
+		return o, nil
+	}
+	if o.command == "gate" || o.command == "history" {
+		names := strings.Split(o.policy, ",")
+		if len(names) > 100 || o.command == "history" && len(names) != 1 {
+			return o, fmt.Errorf("invalid policy count")
+		}
+		for _, name := range names {
+			if len(validation.IsDNS1123Subdomain(name)) > 0 {
+				return o, fmt.Errorf("invalid policy name")
+			}
+		}
 	}
 	if (o.policy == "") == (o.backup == "") {
 		return o, fmt.Errorf("specify one of --policy or --backup")
+	}
+	if o.progress && !o.wait && !o.verified {
+		return o, fmt.Errorf("--progress requires --wait or --wait-verified")
 	}
 	if o.plan && (o.yes || o.wait) {
 		return o, fmt.Errorf("plan cannot execute a restore")
@@ -114,6 +165,9 @@ func Execute(ctx context.Context, args []string) int {
 		return 2
 	}
 	if o.input != "" {
+		if o.command == "history" {
+			return o.localHistory(os.Stdout)
+		}
 		return offlineReport(o.input, o.output)
 	}
 	rules := clientcmd.NewDefaultClientConfigLoadingRules()
@@ -159,13 +213,22 @@ func apiError(ctx context.Context, err error) int {
 	}
 }
 
+func checkDescription(s *api.Summary) string {
+	if s == nil {
+		return "unknown"
+	}
+	summary := report.Summary{Total: int(s.Total), Passed: int(s.Passed), Failed: int(s.Failed), Warnings: int(s.Warnings), Skipped: int(s.Skipped)}
+	return summary.Description()
+}
+
 type row struct {
-	Kind     string `json:"kind"`
-	Name     string `json:"name"`
-	UID      string `json:"uid"`
-	Phase    string `json:"phase"`
-	Scope    string `json:"scope,omitempty"`
-	Verified string `json:"verification,omitempty"`
+	DataChecks string `json:"-"`
+	Kind       string `json:"kind"`
+	Name       string `json:"name"`
+	UID        string `json:"uid"`
+	Phase      string `json:"phase"`
+	Scope      string `json:"scope,omitempty"`
+	Verified   string `json:"verification,omitempty"`
 }
 
 func describe(obj client.Object) row {
@@ -186,6 +249,7 @@ func describe(obj client.Object) row {
 		}
 	case *api.Verification:
 		r.Kind = "Verification"
+		r.DataChecks = checkDescription(x.Status.Summary)
 		r.Scope = x.Status.Scope
 		r.Phase = x.Status.Phase
 	case *api.Restore:
@@ -211,15 +275,15 @@ func (o options) print(w io.Writer, rows []row) error {
 		}
 	}
 	if o.output == "json" {
-		if o.command != "list" && o.command != "doctor" {
+		if o.command != "list" && o.command != "doctor" && o.command != "gate" && o.command != "history" {
 			return json.NewEncoder(w).Encode(rows[0])
 		}
 		return json.NewEncoder(w).Encode(rows)
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "KIND\tNAME\tUID\tPHASE\tSCOPE\tVERIFICATION")
+	fmt.Fprintln(tw, "KIND\tNAME\tUID\tPHASE\tSCOPE\tVERIFICATION\tDATA CHECKS")
 	for _, r := range rows {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", r.Kind, r.Name, r.UID, r.Phase, r.Scope, r.Verified)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.Kind, r.Name, r.UID, r.Phase, r.Scope, r.Verified, r.DataChecks)
 	}
 	return tw.Flush()
 }
@@ -248,6 +312,9 @@ func (o options) list(ctx context.Context, c client.Client, out io.Writer) int {
 func (o options) run(ctx context.Context, c client.Client, in io.Reader, out io.Writer) int {
 	if o.command == "report" {
 		return o.report(ctx, c, out)
+	}
+	if o.command == "gate" || o.command == "history" {
+		return o.review(ctx, c, out)
 	}
 	if o.command == "doctor" || o.plan {
 		return o.preview(ctx, c, out)
@@ -293,7 +360,11 @@ func (o options) run(ctx context.Context, c client.Client, in io.Reader, out io.
 	}
 	code := 0
 	if o.wait || o.verified {
-		code = waitFor(ctx, c, obj, o.verified, time.Second)
+		var progress io.Writer
+		if o.progress {
+			progress = os.Stderr
+		}
+		code = waitProgress(ctx, c, obj, o.verified, time.Second, progress)
 	}
 	if o.print(out, []row{describe(obj)}) != nil && code == 0 {
 		return 1

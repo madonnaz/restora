@@ -20,9 +20,12 @@ code,.label{font:13px/1.65 ui-monospace,monospace;overflow-wrap:anywhere;white-s
 <body><main><header><b><span>✓</span> Restora</b><small>Verification report</small></header>
 <article class="hero"><section><h1>Backup verification</h1><strong class="{{.Phase}}">{{.Phase}}</strong></section>
 <span class="label">{{.Name}}</span><code>{{if .Location}}{{.Location}}{{else}}No artifact recorded{{end}}</code>
+{{if eq .Phase "Succeeded"}}{{if .Summary.Total}}<p>Data checks · {{.Summary.Description}}</p>{{else}}<p><b>Restore only.</b> No data checks were specified. Data completeness and identity were not tested.</p>{{end}}{{end}}
 {{if .Reason}}<p>Reason · <code>{{.Reason}}</code></p>{{end}}
 {{if .Advice}}<p>{{.Advice}}</p>{{end}}
+{{if .RunnerProfile}}<p>Runner profile · <code>{{.RunnerProfile}}</code></p>{{end}}
 {{if .ChecksDigest}}<p>Executed checks · <code>{{.ChecksDigest}}</code></p>{{end}}
+{{if .RulesDigest}}<p>Policy rules · <code>{{.RulesDigest}}</code></p>{{end}}
 <div class="line"><small>{{.Format}} {{if .Scope}}· Scope: {{.Scope}}{{end}}</small>{{if .Duration}}<code>Total {{.Duration}}</code>{{end}}</div></article>
 <article><h2>Execution</h2>
 {{if .Started}}<div class="line">Started <code>{{.Started}}</code></div>{{end}}
@@ -34,7 +37,7 @@ code,.label{font:13px/1.65 ui-monospace,monospace;overflow-wrap:anywhere;white-s
 {{if .Restore}}<div class="line">Database restore <code>{{.Restore}}</code></div>{{end}}
 {{if .Checks}}<div class="line">Data checks <code>{{.Checks}}</code></div>{{end}}</article>
 <article><h2>Data checks</h2>
-{{with .Summary}}{{if .Total}}<div class="summary"><span>{{.Passed}} passed</span><span>{{.Failed}} failed</span><span>{{.Warnings}} warnings</span><span>{{.Skipped}} skipped</span></div>{{else}}No data checks ran.{{end}}{{else}}No check summary available.{{end}}
+{{with .Summary}}{{if .Total}}<div class="summary"><span>{{.Passed}} passed</span><span>{{.Failed}} failed</span><span>{{.Warnings}} warnings</span><span>{{.Skipped}} skipped</span></div>{{else}}No data checks ran.{{end}}{{else}}Data checks unknown. No check summary available.{{end}}
 {{range .Results}}<div class="line"><code>{{.Name}}</code><strong class="{{.Status}}">{{.Status}}</strong></div>
 <p class="detail">{{if .Expected}}Expected <code>{{.Expected}}</code> {{end}}{{if .Actual}} · Actual <code>{{.Actual}}</code>{{end}} {{.Reason}}</p>{{end}}
 {{if .Truncated}}<p>Some check details are unavailable. See the summary for totals.</p>{{end}}</article>

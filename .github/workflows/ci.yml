@@ -96,6 +96,7 @@ jobs:
         run: |
           version=$(bash images/version.sh)
           bash images/cli.sh "$version"
+          python3 release/check_cli.py "$version"
           cd "bin/dist/$version"
           sha256sum --check SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -208,8 +209,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
-            --title "Restora $GITHUB_REF_NAME" \
-            --notes "Changes: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md
-          Installation and signature verification: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/release/README.md" \
-            bin/assets/*
+          notes="release/notes/$GITHUB_REF_NAME.md"
+          if [[ -s "$notes" ]]; then
+            args=(--notes-file "$notes")
+          else
+            args=(--generate-notes --notes "Changes: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md
+          Installation and signature verification: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/release/README.md")
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Restora $GITHUB_REF_NAME" \
+            "${args[@]}" bin/assets/*
